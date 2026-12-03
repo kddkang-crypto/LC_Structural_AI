@@ -119,6 +119,16 @@ run: 20261202-170751_midas_probe · 모델: 00_Pushover_Seismic_Loads.xlsm 대�
 - 2차 PUT /db/SPLC(모드 15개)는 "응답스펙트럼하중조건 데이터(이름:Rx)에 오류가 있습니다.(항목:Mode Shape Factor)" 로 거부 (모드 12개 모델)
 - 확인 시험: 복사본으로 SAVEAS → EIGV 15 → SAVE → ANAL → EIGV·모드 수 확인 (`midas save`)
 
+## 삭제 후 재입력 시험 (2026-12-03, GEN NX 2026)
+
+사용자가 MIDAS 에서 고유치 조건·스펙트럼 함수·스펙트럼 하중케이스·유효강성 하중케이스·하중→질량(DL)·패널존을 지운 뒤 도구로 다시 입력.
+
+| 순서 | run | 결과 |
+| --- | --- | --- |
+| 유효강성 하중케이스 | 20261203-155120_midas_apply_effstiff | Command Shell 로 [DL 1, LL 0.25] 생성, 다른 블록 변화 없음. Close 클릭만 실패 (이미지 교체) |
+| G3 패널존·하중→질량 | 20261203-155544_midas_apply_g3 | PZEF (true, 0.5, 2), LTOM [DL×1] 재조회 일치 |
+| seismic run | 20261203-155659_seismic_run | 1차 EIGV·SPFC 생성(POST) → 해석 → 2차 SPLC 4개 생성(POST) → 해석. 질량 100%, 고차모드 비율·판정이 삭제 전 run 20261203-154413 과 소수 4자리까지 같음, 엑셀 = Python |
+
 ## 남은 L0 시험
 
 - 키 오류: 환경변수를 틀린 값으로 바꾸고 `midas status` → 응답 원문 기록
