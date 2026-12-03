@@ -23,22 +23,22 @@ MIDAS GEN NX 의 구조 설계 업무를 AI 가 수행하고 결과를 사용자
 | P3 | 유효강성 하중케이스 입력: MGT Command Shell 화면 자동조작 (`apply-effstiff`) | **코드 완료, 실제 MIDAS 검증 실행 전** |
 | P5-1 | 엑셀 연결: 시트 배치를 API 데이터로 재현, 엑셀 판정 = Python 판정 (실측 일치) | 완료 |
 | P5-2 | 전체 흐름 `seismic run` (혼합 승인) | 완료 — 실측 run 20261203-154413 (Eigen 12, 질량 100%, 고차모드 없음 → 비선형정적, 엑셀 = Python) |
-| P5-3 | 기존 프로그램 결과와 동등성(L4) 비교 | 대기 |
+| P5-3 | 기존 프로그램 결과와 동등성(L4) 비교 | 완료 — 같은 모델에서 기존 프로그램 결과와 동일 (2026-12-03 사용자 확인, run 20261203-154413) |
 | P6 | bat 메뉴 통합, GUI, Claude Code 시험 | 대기 |
 | 이후 | 푸시오버 하중(#16), 선형동적절차 적용조건(#19), C:\midas_auto 01~04 이전 | 대기 |
 
 ## 3. 다음 할 일 (순서대로)
 
-0. **`p3_apply_effstiff.bat` 검증 실행** — Command Shell 화면 자동조작으로 유효강성 하중케이스 입력.
+1. **`p3_apply_effstiff.bat` 검증 실행** — 유효강성 하중케이스 입력이 필요한 모델에서 실행 (현재 모델은 이미 규칙대로라 미실행).
    결과(`all_verified`, `side_effects`, `shell_result.json`, 실패 시 `gui_fail.png`)를 `docs/api_verification.md` 에 기록한 뒤
    `GUI MGT_COMMAND_SHELL` 을 verified 로 바꾼다. 버튼을 못 찾으면 `lcs/midas/gui_png/` 이미지를 현재 화면에서 다시 캡처
-1. **`p5_seismic_run.bat` 실제 실행** — `work\00 Pushover_Seismic_Loads.xlsm` 지진하중 시트의 입력값을 읽는다.
-   Eigen 은 12 유지(2026-12-03 사용자 결정): `seismic run --eigen 12` 가 엑셀 F1 을 12 로 맞춘다.
-   15 로 실행한 run 20261203-153747 은 해석 뒤 EIGV 가 12 로 돌아가 2차에서 멈춤 — 실행 중 다른 파일을 열어서 생긴 일(사용자 확인).
-   실행 중에는 MIDAS 에서 파일을 열거나 바꾸지 않는다.
-   실행 결과 폴더 `runs\<시각>_seismic_run\` 의 `run_summary.json`, 단계별 하위 폴더(`01_1차_apply` …)를 검토.
-2. 기존 프로그램(12/2 실행본, `tests/fixtures/baseline_20261202_excel.json`)과 같은 입력으로 비교 → L4 동등성 기록.
-3. 미정 협의 항목(decisions.md 하단) 정리, P6.
+2. 미정 협의 항목(decisions.md 하단) 정리, P6.
+
+참고 (P5 실행 메모):
+- Eigen 은 12 유지(2026-12-03 사용자 결정): `seismic run --eigen 12` 가 엑셀 F1 을 12 로 맞춘다.
+- 15 로 실행한 run 20261203-153747 은 해석 뒤 EIGV 가 12 로 돌아가 2차에서 멈춤 — 실행 중 다른 파일을 열어서 생긴 일(사용자 확인).
+  실행 중에는 MIDAS 에서 파일을 열거나 바꾸지 않는다.
+- 실행 결과는 `runs\<시각>_seismic_run\` 의 `run_summary.json`, 단계별 하위 폴더(`01_1차_apply` …)에서 확인.
 
 ## 4. 사용법 (PC: C:\LC_Structural_AI)
 
