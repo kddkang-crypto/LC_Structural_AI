@@ -246,8 +246,11 @@
       "method": "PUT",
       "path": "/db/PZEF",
       "kind": "write",
-      "status": "candidate",
-      "purpose": "패널존 효과 수정 (G3)"
+      "status": "verified",
+      "purpose": "패널존 효과 수정 (G3)",
+      "verified_date": "2026-12-03",
+      "verified_version": "GEN NX 2026",
+      "note": "(false,1,1) → (true,0.5,2) 재조회 일치, 계획 밖 변경 없음 (run 20261203-155544_midas_apply_g3)"
     },
     {
       "method": "POST",
