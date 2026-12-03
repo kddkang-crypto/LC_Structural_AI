@@ -1,0 +1,265 @@
+"""명령어 진입점.
+
+사용법 (프로젝트 폴더에서):
+    python -m lcs config check
+    python -m lcs midas status
+    python -m lcs midas probe [--include-large]
+    python -m lcs midas endpoints
+    python -m lcs midas table-probe
+    python -m lcs seismic check
+
+모든 명령은 같은 형식의 JSON 을 출력하고, run 폴더의 result.json 에도 저장한다.
+종료 코드: 0 성공 / 1 실패 / 2 승인 필요(쓰기 기능에서 사용 예정)
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from dataclasses import asdict
+
+from lcs import __version__
+from lcs.core.config import load_settings
+from lcs.core.runlog import RunLog
+from lcs.midas.client import MidasClient
+from lcs.midas.errors import LcsError
+from lcs.midas.registry import Registry
+from lcs.midas.services import analysis, connection, model_write, results
+
+EXIT_OK, EXIT_FAIL, EXIT_NEEDS_APPROVAL = 0, 1, 2
+
+
+def _envelope(status, step, data=None, warnings=None, error=None, run_id=None, run_dir=None):
+    return {"status": status, "step": step, "run_id": run_id, "run_dir": run_dir,
+            "version": __version__, "data": data or {}, "warnings": warnings or [], "error": error}
+
+
+def _emit(env: dict) -> None:
+    text = json.dumps(env, ensure_ascii=False, indent=2)
+    try:
+        sys.stdout.write(text + "\n")
+    except UnicodeEncodeError:
+        sys.stdout.buffer.write((text + "\n").encode("utf-8"))
+
+
+def _cmd_config_check(args) -> dict:
+    s = load_settings(require_key=False)
+    return {
+        "base_url": s.midas.base_url,
+        "mapi_key_set": bool(s.midas.mapi_key),
+        "timeout_sec": s.midas.timeout_sec,
+        "retries": s.midas.retries,
+        "runs_dir": str(s.runs_dir),
+        "endpoints_file": str(s.endpoints_file),
+        "endpoint_count": len(Registry.load(s.endpoints_file).all()),
+    }
+
+
+def _cmd_endpoints(args) -> dict:
+    s = load_settings(require_key=False)
+    reg = Registry.load(s.endpoints_file)
+    return {"endpoints": [asdict(e) for e in sorted(reg.all(), key=lambda e: (e.path, e.method))]}
+
+
+def _run_with_client(step: str, fn, pass_log: bool = False):
+    s = load_settings()
+    log = RunLog(s.runs_dir, step.replace(" ", "_").replace("-", "_"))
+    reg = Registry.load(s.endpoints_file)
+    client = MidasClient(s.midas.base_url, s.midas.mapi_key, reg, log,
+                         timeout_sec=s.midas.timeout_sec, retries=s.midas.retries)
+    try:
+        data = fn(client, log) if pass_log else fn(client)
+        warnings = data.pop("warnings", []) if isinstance(data, dict) else []
+        if isinstance(data, dict) and data.get("ok_count") == 0 and data.get("fail_count", 0) > 0:
+            env = _envelope("failed", step, data, warnings,
+                            error={"code": "ALL_ENDPOINTS_FAILED", "message": "조회한 엔드포인트가 모두 실패했습니다.", "detail": {}},
+                            run_id=log.run_id, run_dir=str(log.dir))
+            log.write_json("result.json", env)
+            return env, EXIT_FAIL
+        env = _envelope("ok", step, data, warnings, run_id=log.run_id, run_dir=str(log.dir))
+        code = EXIT_OK
+    except LcsError as e:
+        env = _envelope("failed", step, error=e.to_dict(), run_id=log.run_id, run_dir=str(log.dir))
+        code = EXIT_FAIL
+    log.write_json("result.json", env)
+    return env, code
+
+
+def _cmd_analyze(args, step):
+    s = load_settings()
+    timeout = float(getattr(s.midas, "analysis_timeout_sec", 1800))
+    if args.approve:
+        plan = analysis.load_plan(s.runs_dir, args.approve)
+        return _run_with_client(step, lambda c: analysis.execute(c, plan, timeout))
+
+    env, code = _run_with_client(step + " plan", lambda c, log: {"plan": analysis.make_plan(c, log)}, pass_log=True)
+    if code != EXIT_OK:
+        return env, code
+    plan = env["data"]["plan"]
+    if not args.interactive:
+        env["status"] = "needs_approval"
+        env["data"]["next"] = f"python -m lcs midas analyze --approve {plan['plan_id']}"
+        return env, EXIT_NEEDS_APPROVAL
+
+    _emit(env)
+    ans = input("\n위 내용으로 해석을 실행할까요? (Y/N): ").strip().upper()
+    if ans != "Y":
+        env["status"] = "cancelled"
+        return env, EXIT_FAIL
+    return _run_with_client(step, lambda c: analysis.execute(c, plan, timeout))
+
+
+def _read_text(path: str) -> str:
+    raw = Path(path).read_bytes()
+    for enc in ("utf-8-sig", "cp949"):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("utf-8", errors="replace")
+
+
+def _cmd_model_write(args, step):
+    """apply-mgt / restore 공통: 계획 → (승인) → 백업·적용·재확인."""
+    from lcs.midas import mgt
+    from lcs.midas.errors import ConfigError
+    s = load_settings()
+    verifying = bool(getattr(args, "verify_endpoints", False))
+
+    if args.approve:
+        plan = model_write.load_plan(s.runs_dir, args.approve)
+        return _run_with_client(step, lambda c, log: model_write.execute(c, log, plan, verifying), pass_log=True)
+
+    if args.cmd == "apply-mgt":
+        if not Path(args.txt).exists():
+            raise ConfigError(f"MGT 파일이 없습니다: {args.txt}", {"path": args.txt})
+        conv = mgt.convert(_read_text(args.txt))
+        desired = {k: conv[k] for k in ("EIGV", "SPFC", "SPLC")}
+        source = {"type": "mgt", "path": str(Path(args.txt).resolve()),
+                  "blocks": {"EIGV": bool(conv["EIGV"]), "SPFC": len(conv["SPFC"]), "SPLC": len(conv["SPLC"])}}
+        unsupported, warns = conv["unsupported"], conv["warnings"]
+    else:
+        if not args.from_run:
+            raise ConfigError("복원할 적용 run 을 --from 으로 지정하세요.", {})
+        desired, notes = model_write.desired_from_backup(s.runs_dir, args.from_run)
+        source = {"type": "backup", "run_id": args.from_run}
+        unsupported, warns = [], notes
+
+    env, code = _run_with_client(step + " plan",
+                                 lambda c, log: {"plan": model_write.make_plan(c, log, desired, source, unsupported, warns)},
+                                 pass_log=True)
+    if code != EXIT_OK:
+        return env, code
+    plan = env["data"]["plan"]
+    view = {k: v for k, v in plan.items() if k != "ops"}
+    env["data"]["plan"] = view
+    if plan["no_change"]:
+        env["data"]["message"] = "모델이 이미 원하는 상태입니다. 바꿀 항목이 없습니다."
+        return env, EXIT_OK
+    if not args.interactive:
+        env["status"] = "needs_approval"
+        flag = " --verify-endpoints" if verifying else ""
+        env["data"]["next"] = f"python -m lcs midas {args.cmd} --approve {plan['plan_id']}{flag}"
+        return env, EXIT_NEEDS_APPROVAL
+
+    _emit(env)
+    ans = input("\n위 변경 내용을 모델에 적용할까요? 적용 전 현재 값은 백업됩니다. (Y/N): ").strip().upper()
+    if ans != "Y":
+        env["status"] = "cancelled"
+        return env, EXIT_FAIL
+    return _run_with_client(step, lambda c, log: model_write.execute(c, log, plan, verifying), pass_log=True)
+
+
+def _save_early_failure(step: str, env: dict) -> None:
+    """run 폴더를 만들기 전에 실패한 경우(설정 오류 등)에도 기록을 남긴다."""
+    if env.get("run_dir"):
+        return
+    try:
+        from lcs.core.config import PROJECT_ROOT
+        log = RunLog(PROJECT_ROOT / "runs", step.replace(" ", "_").replace("-", "_") + "_failed")
+        env["run_id"], env["run_dir"] = log.run_id, str(log.dir)
+        log.write_json("result.json", env)
+    except Exception:
+        pass
+
+
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(prog="lcs", description="LC_Structural_AI 명령어")
+    sub = p.add_subparsers(dest="group", required=True)
+
+    pc = sub.add_parser("config", help="설정 확인")
+    pc_sub = pc.add_subparsers(dest="cmd", required=True)
+    pc_sub.add_parser("check", help="설정 파일과 MAPI-Key 등록 여부 확인 (MIDAS 접속 안 함)")
+
+    pm = sub.add_parser("midas", help="MIDAS API 조회")
+    pm_sub = pm.add_subparsers(dest="cmd", required=True)
+    pm_sub.add_parser("status", help="연결, 단위, 층 정보, 모델 지문 확인 (조회 전용)")
+    pp = pm_sub.add_parser("probe", help="조회 엔드포인트를 모두 호출해 응답 구조 기록 (조회 전용)")
+    pp.add_argument("--include-large", action="store_true", help="절점/요소처럼 큰 응답도 포함")
+    pm_sub.add_parser("endpoints", help="엔드포인트 목록과 검증 상태 출력")
+    pt = pm_sub.add_parser("table-probe", help="결과 표(/post/TABLE) 요청 형식 탐색 (조회 전용, P2)")
+    pt.add_argument("--round", type=int, default=2, choices=[1, 2], help="탐색 회차 (기본 2)")
+    pa = pm_sub.add_parser("analyze", help="해석 실행. 옵션 없이 실행하면 계획만 작성 (승인 필요)")
+    g = pa.add_mutually_exclusive_group()
+    g.add_argument("--approve", metavar="PLAN_ID", help="승인된 계획으로 해석 실행")
+    g.add_argument("--interactive", action="store_true", help="콘솔에서 Y 입력으로 승인 후 바로 실행")
+
+    pw = pm_sub.add_parser("apply-mgt", help="MGT 텍스트(Spectrum.txt)의 고유치·스펙트럼 함수·하중케이스를 API 로 입력 (승인 필요)")
+    pw.add_argument("--txt", default=r"C:\TXT\Spectrum.txt", help=r"MGT 텍스트 파일 (기본 C:\TXT\Spectrum.txt)")
+    gw = pw.add_mutually_exclusive_group()
+    gw.add_argument("--approve", metavar="PLAN_ID", help="승인된 계획으로 적용")
+    gw.add_argument("--interactive", action="store_true", help="콘솔에서 Y 입력으로 승인 후 바로 적용")
+    pw.add_argument("--verify-endpoints", action="store_true",
+                    help="검증 전(candidate) 쓰기 API 사용을 허용하는 검증 실행. 재확인 통과 시 검증 근거가 됨")
+    pr = pm_sub.add_parser("restore", help="apply-mgt 실행 전 백업으로 되돌리기 (승인 필요)")
+    pr.add_argument("--from", dest="from_run", metavar="RUN_ID", help="백업이 있는 적용 run 폴더 이름 (계획 작성 시 필요)")
+    gr = pr.add_mutually_exclusive_group()
+    gr.add_argument("--approve", metavar="PLAN_ID")
+    gr.add_argument("--interactive", action="store_true")
+    pr.add_argument("--verify-endpoints", action="store_true")
+
+    ps = sub.add_parser("seismic", help="지진하중 업무")
+    ps_sub = ps.add_subparsers(dest="cmd", required=True)
+    ps_sub.add_parser("check", help="해석 결과 점검: 질량참여율·층전단력·고차모드 판정, results.json 생성 (조회 전용)")
+
+    args = p.parse_args(argv)
+    step = f"{args.group} {args.cmd}"
+
+    try:
+        if args.group == "seismic" and args.cmd == "check":
+            from lcs.workflows.seismic_loads.check import run_check
+            env, code = _run_with_client(step, run_check, pass_log=True)
+        elif args.group == "config":
+            env, code = _envelope("ok", step, _cmd_config_check(args)), EXIT_OK
+        elif args.cmd == "endpoints":
+            env, code = _envelope("ok", step, _cmd_endpoints(args)), EXIT_OK
+        elif args.cmd == "status":
+            env, code = _run_with_client(step, connection.status)
+        elif args.cmd in ("apply-mgt", "restore"):
+            env, code = _cmd_model_write(args, step)
+        elif args.cmd == "analyze":
+            env, code = _cmd_analyze(args, step)
+        elif args.cmd == "table-probe":
+            env, code = _run_with_client(step, lambda c, log: results.table_probe(c, log.dir, args.round), pass_log=True)
+        elif args.cmd == "probe":
+            env, code = _run_with_client(step, lambda c: connection.probe(c, args.include_large))
+        else:
+            p.error(f"알 수 없는 명령: {step}")
+            return EXIT_FAIL
+    except LcsError as e:
+        env, code = _envelope("failed", step, error=e.to_dict()), EXIT_FAIL
+        _save_early_failure(step, env)
+    except Exception as e:  # 예상하지 못한 오류도 기록을 남긴다
+        import traceback
+        env = _envelope("failed", step, error={"code": "UNEXPECTED_ERROR", "message": str(e),
+                                               "detail": {"traceback": traceback.format_exc()}})
+        code = EXIT_FAIL
+        _save_early_failure(step, env)
+
+    _emit(env)
+    return code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,10 @@
+config/settings.json
+runs/*
+!runs/.gitkeep
+__pycache__/
+*.pyc
+# 프로젝트별 데이터 (모델·엑셀 결과)는 저장소에 넣지 않는다
+*.mgb
+*.mcb
+~$*
+*.pdf

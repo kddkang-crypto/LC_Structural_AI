@@ -1,0 +1,10 @@
+{
+  "EIGV": {
+    "1": {
+      "TYPE": "LANCZOS",
+      "iFREQ": 12,
+      "bMINMAX": false,
+      "bSTRUM": false
+    }
+  }
+}

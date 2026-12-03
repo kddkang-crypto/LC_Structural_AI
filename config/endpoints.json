@@ -1,0 +1,165 @@
+{
+  "_note": "MIDAS NX API 엔드포인트 목록. status: candidate(매뉴얼 기준 후보) / verified(GEN NX 실기 확인) / rejected(동작 안 함). kind=write 는 verified 일 때만 호출된다. 검증하면 verified_version, verified_date, note 를 채운다.",
+  "endpoints": [
+    {
+      "method": "GET",
+      "path": "/db/UNIT",
+      "kind": "read",
+      "status": "verified",
+      "probe": true,
+      "purpose": "단위계 조회, 연결 확인",
+      "verified_date": "2026-12-02",
+      "verified_version": "GEN NX (버전 기록 필요)",
+      "note": "응답 {UNIT:{\"1\":{FORCE,DIST,HEAT,TEMPER}}} (run 20261202-170751)"
+    },
+    {
+      "method": "GET",
+      "path": "/db/STOR",
+      "kind": "read",
+      "status": "verified",
+      "probe": true,
+      "purpose": "층 정보",
+      "verified_date": "2026-12-02",
+      "verified_version": "GEN NX (버전 기록 필요)",
+      "note": "키=층 ID(1,2,4,6,8,10 처럼 비연속). STORY_NAME, STORY_LEVEL 등 15개 필드. Story 시트와 일치 (run 20261202-170751)"
+    },
+    {
+      "method": "GET",
+      "path": "/db/STLD",
+      "kind": "read",
+      "status": "verified",
+      "probe": true,
+      "purpose": "정적 하중케이스 목록 (DL, LL 존재 확인)",
+      "verified_date": "2026-12-02",
+      "verified_version": "GEN NX (버전 기록 필요)",
+      "note": "NO, NAME, TYPE(D/L/USER), DESC. DL·LL 확인 가능 (run 20261202-170751)"
+    },
+    {
+      "method": "GET",
+      "path": "/db/EIGV",
+      "kind": "read",
+      "status": "verified",
+      "probe": true,
+      "purpose": "고유치 해석조건",
+      "verified_date": "2026-12-02",
+      "verified_version": "GEN NX (버전 기록 필요)",
+      "note": "TYPE=LANCZOS, iFREQ, bMINMAX, bSTRUM (run 20261202-170751)"
+    },
+    {
+      "method": "GET",
+      "path": "/db/SPFC",
+      "kind": "read",
+      "status": "verified",
+      "probe": true,
+      "purpose": "응답스펙트럼 함수",
+      "verified_date": "2026-12-02",
+      "verified_version": "GEN NX (버전 기록 필요)",
+      "note": "aFUNC 159점이 엑셀 I2:J160 과 일치(주기 차 5e-7, 값 차 5e-13). VAL 에 IE, R_, aSRA(Sds,Sd1), aSCP(Fa,Fv) (run 20261202-170751)"
+    },
+    {
+      "method": "GET",
+      "path": "/db/SPLC",
+      "kind": "read",
+      "status": "verified",
+      "probe": true,
+      "purpose": "스펙트럼 하중케이스",
+      "verified_date": "2026-12-02",
+      "verified_version": "GEN NX (버전 기록 필요)",
+      "note": "4개 케이스 aUSEMODE 가 Spectrum.txt 와 일치. 우발편심 5% 자동(bACCECC) (run 20261202-170751)"
+    },
+    {
+      "method": "GET",
+      "path": "/db/NODE",
+      "kind": "read",
+      "status": "candidate",
+      "probe": true,
+      "large": true,
+      "purpose": "절점 (모델 지문용, 응답이 클 수 있음)"
+    },
+    {
+      "method": "GET",
+      "path": "/db/ELEM",
+      "kind": "read",
+      "status": "candidate",
+      "probe": true,
+      "large": true,
+      "purpose": "요소 (모델 지문용, 응답이 클 수 있음)"
+    },
+    {
+      "method": "POST",
+      "path": "/post/TABLE",
+      "kind": "read",
+      "status": "verified",
+      "purpose": "결과 표 조회 (질량참여율, 층전단력). 요청 본문 형식 검증 후 probe 에 추가",
+      "verified_date": "2026-12-02",
+      "verified_version": "GEN NX (버전 기록 필요)",
+      "note": "STORY_SHEAR_FOR_RS(HEAD/DATA 24행), EIGENVALUEMODE(고유벡터 + SUB_TABLES: 주기·질량참여율 등), STORYWEIGHT 확인. 엑셀 결과와 전 항목 일치 (run 20261202-173246). 해석 결과 없으면 'no analysis result', 해석 조건이 없으면 {\"message\": \"\"}"
+    },
+    {
+      "method": "PUT",
+      "path": "/db/EIGV",
+      "kind": "write",
+      "status": "candidate",
+      "purpose": "고유치 해석조건 수정"
+    },
+    {
+      "method": "POST",
+      "path": "/db/SPFC",
+      "kind": "write",
+      "status": "candidate",
+      "purpose": "응답스펙트럼 함수 생성"
+    },
+    {
+      "method": "PUT",
+      "path": "/db/SPFC",
+      "kind": "write",
+      "status": "candidate",
+      "purpose": "응답스펙트럼 함수 수정"
+    },
+    {
+      "method": "POST",
+      "path": "/db/SPLC",
+      "kind": "write",
+      "status": "candidate",
+      "purpose": "스펙트럼 하중케이스 생성"
+    },
+    {
+      "method": "PUT",
+      "path": "/db/SPLC",
+      "kind": "write",
+      "status": "candidate",
+      "purpose": "스펙트럼 하중케이스 수정"
+    },
+    {
+      "method": "POST",
+      "path": "/doc/ANAL",
+      "kind": "analysis",
+      "status": "verified",
+      "purpose": "해석 실행 (Perform Analysis). 요청 본문 {\"Argument\": {}}. 푸시오버는 {\"Argument\": {\"TYPE\": \"Pushover\"}} [공식 매뉴얼]",
+      "verified_date": "2026-12-02",
+      "verified_version": "GEN NX (버전 기록 필요)",
+      "note": "동기 실행: 해석이 끝난 뒤 응답 {\"message\": \"MIDAS GEN NX command complete\"}. 이번 모델 4.1초 (run 20261202-172558)"
+    },
+    {
+      "method": "POST",
+      "path": "/doc/SAVE",
+      "kind": "write",
+      "status": "candidate",
+      "purpose": "모델 저장"
+    },
+    {
+      "method": "POST",
+      "path": "/doc/SAVEAS",
+      "kind": "write",
+      "status": "candidate",
+      "purpose": "모델 다른 이름으로 저장 (백업)"
+    },
+    {
+      "method": "POST",
+      "path": "/db/EIGV",
+      "kind": "write",
+      "status": "candidate",
+      "purpose": "고유치 해석조건 생성 (지워진 경우)"
+    }
+  ]
+}

@@ -1,0 +1,296 @@
+{
+  "SPLC": {
+    "1": {
+      "NAME": "Rx",
+      "DIR": "XY",
+      "ANGLE": 0,
+      "SCALE": 1,
+      "PMFT": 1,
+      "bDAMP": false,
+      "INTERP": "LOG",
+      "DESC": "",
+      "COMTYPE": "CQC",
+      "bADDSIGN": false,
+      "iSIGNTYPE": 0,
+      "bMODE": true,
+      "bAUTO": false,
+      "aFUNCNAME": [
+        "KDS(41-17-00:2019)"
+      ],
+      "aUSEMODE": [
+        {
+          "bUSE": true,
+          "MSFACTOR": 1
+        },
+        {
+          "bUSE": true,
+          "MSFACTOR": 1
+        },
+        {
+          "bUSE": true,
+          "MSFACTOR": 1
+        },
+        {
+          "bUSE": true,
+          "MSFACTOR": 1
+        },
+        {
+          "bUSE": true,
+          "MSFACTOR": 1
+        },
+        {
+          "bUSE": true,
+          "MSFACTOR": 1
+        },
+        {
+          "bUSE": true,
+          "MSFACTOR": 1
+        },
+        {
+          "bUSE": false,
+          "MSFACTOR": 1
+        },
+        {
+          "bUSE": false,
+          "MSFACTOR": 1
+        },
+        {
+          "bUSE": false,
+          "MSFACTOR": 1
+        },
+        {
+          "bUSE": false,
+          "MSFACTOR": 1
+        },
+        {
+          "bUSE": false,
+          "MSFACTOR": 1
+        }
+      ],
+      "bACCECC": true,
+      "bACCECC_AUTO": true,
+      "ACCECC_PERCENT": 5,
+      "bACCECC_CONSIDER_GL": true,
+      "bACCECC_MINIMUM_TORSION": false
+    },
+    "2": {
+      "NAME": "Ry",
+      "DIR": "XY",
+      "ANGLE": 90,
+      "SCALE": 1,
+      "PMFT": 1,
+      "bDAMP": false,
+      "INTERP": "LOG",
+      "DESC": "",
+      "COMTYPE": "CQC",
+      "bADDSIGN": false,
+      "iSIGNTYPE": 0,
+      "bMODE": true,
+      "bAUTO": false,
+      "aFUNCNAME": [
+        "KDS(41-17-00:2019)"
+      ],
+      "aUSEMODE": [
+        {
+          "bUSE": true,
+          "MSFACTOR": 1
+        },
+        {
+          "bUSE": true,
+          "MSFACTOR": 1
+        },
+        {
+          "bUSE": true,
+          "MSFACTOR": 1
+        },
+        {
+          "bUSE": true,
+          "MSFACTOR": 1
+        },
+        {
+          "bUSE": true,
+          "MSFACTOR": 1
+        },
+        {
+          "bUSE": false,
+          "MSFACTOR": 1
+        },
+        {
+          "bUSE": false,
+          "MSFACTOR": 1
+        },
+        {
+          "bUSE": false,
+          "MSFACTOR": 1
+        },
+        {
+          "bUSE": false,
+          "MSFACTOR": 1
+        },
+        {
+          "bUSE": false,
+          "MSFACTOR": 1
+        },
+        {
+          "bUSE": false,
+          "MSFACTOR": 1
+        },
+        {
+          "bUSE": false,
+          "MSFACTOR": 1
+        }
+      ],
+      "bACCECC": true,
+      "bACCECC_AUTO": true,
+      "ACCECC_PERCENT": 5,
+      "bACCECC_CONSIDER_GL": true,
+      "bACCECC_MINIMUM_TORSION": false
+    },
+    "3": {
+      "NAME": "Rx_PO",
+      "DIR": "XY",
+      "ANGLE": 0,
+      "SCALE": 1,
+      "PMFT": 1,
+      "bDAMP": false,
+      "INTERP": "LOG",
+      "DESC": "",
+      "COMTYPE": "CQC",
+      "bADDSIGN": false,
+      "iSIGNTYPE": 0,
+      "bMODE": true,
+      "bAUTO": false,
+      "aFUNCNAME": [
+        "KDS(41-17-00:2019)"
+      ],
+      "aUSEMODE": [
+        {
+          "bUSE": false,
+          "MSFACTOR": 1
+        },
+        {
+          "bUSE": true,
+          "MSFACTOR": 1
+        },
+        {
+          "bUSE": false,
+          "MSFACTOR": 1
+        },
+        {
+          "bUSE": false,
+          "MSFACTOR": 1
+        },
+        {
+          "bUSE": false,
+          "MSFACTOR": 1
+        },
+        {
+          "bUSE": false,
+          "MSFACTOR": 1
+        },
+        {
+          "bUSE": false,
+          "MSFACTOR": 1
+        },
+        {
+          "bUSE": false,
+          "MSFACTOR": 1
+        },
+        {
+          "bUSE": false,
+          "MSFACTOR": 1
+        },
+        {
+          "bUSE": false,
+          "MSFACTOR": 1
+        },
+        {
+          "bUSE": false,
+          "MSFACTOR": 1
+        },
+        {
+          "bUSE": false,
+          "MSFACTOR": 1
+        }
+      ],
+      "bACCECC": true,
+      "bACCECC_AUTO": true,
+      "ACCECC_PERCENT": 5,
+      "bACCECC_CONSIDER_GL": true,
+      "bACCECC_MINIMUM_TORSION": false
+    },
+    "4": {
+      "NAME": "Ry_PO",
+      "DIR": "XY",
+      "ANGLE": 90,
+      "SCALE": 1,
+      "PMFT": 1,
+      "bDAMP": false,
+      "INTERP": "LOG",
+      "DESC": "",
+      "COMTYPE": "CQC",
+      "bADDSIGN": false,
+      "iSIGNTYPE": 0,
+      "bMODE": true,
+      "bAUTO": false,
+      "aFUNCNAME": [
+        "KDS(41-17-00:2019)"
+      ],
+      "aUSEMODE": [
+        {
+          "bUSE": true,
+          "MSFACTOR": 1
+        },
+        {
+          "bUSE": false,
+          "MSFACTOR": 1
+        },
+        {
+          "bUSE": false,
+          "MSFACTOR": 1
+        },
+        {
+          "bUSE": false,
+          "MSFACTOR": 1
+        },
+        {
+          "bUSE": false,
+          "MSFACTOR": 1
+        },
+        {
+          "bUSE": false,
+          "MSFACTOR": 1
+        },
+        {
+          "bUSE": false,
+          "MSFACTOR": 1
+        },
+        {
+          "bUSE": false,
+          "MSFACTOR": 1
+        },
+        {
+          "bUSE": false,
+          "MSFACTOR": 1
+        },
+        {
+          "bUSE": false,
+          "MSFACTOR": 1
+        },
+        {
+          "bUSE": false,
+          "MSFACTOR": 1
+        },
+        {
+          "bUSE": false,
+          "MSFACTOR": 1
+        }
+      ],
+      "bACCECC": true,
+      "bACCECC_AUTO": true,
+      "ACCECC_PERCENT": 5,
+      "bACCECC_CONSIDER_GL": true,
+      "bACCECC_MINIMUM_TORSION": false
+    }
+  }
+}
