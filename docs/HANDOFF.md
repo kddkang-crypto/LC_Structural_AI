@@ -29,7 +29,7 @@ MIDAS GEN NX 의 구조 설계 업무를 AI 가 수행하고 결과를 사용자
 
 ## 3. 다음 할 일 (순서대로)
 
-1. 미정 협의 항목(decisions.md 하단) — 남은 것 #17(R 이중 적용: R≠1 모델 시험), #18(메모장 끄기 VBA 최소 수정 허용 여부). 원문 출처는 claude.ai 개발계획 문서
+1. 엑셀 work 사본 VBA 수정 (#18): 지진하중!E8 "메모장", G8 옵션, Module2·3 의 notepad 줄을 G8 조건으로 감싸기 (VBA 프로젝트는 COM 접근이 막혀 사용자가 VBE 에서 직접)
 2. P6 (bat 메뉴 통합, GUI)
 3. 푸시오버 하중(#16): 원본은 `legacy/vba/Module2.bas`. 입력 셀은 고차모드!L10~M13·L14~L17·P17·Q17 (decisions.md).
    협의 필요: SEIS 파라미터 고정값, PUSHOVER-CTRL `DL,1 / LL,0.25` 고정(#21 과 다름), 층하중 조합 3 방식의 기본값
