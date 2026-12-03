@@ -110,6 +110,23 @@ def _cmd_analyze(args, step):
     return _run_with_client(step, lambda c: analysis.execute(c, plan, timeout))
 
 
+def _cmd_save(args, step):
+    from lcs.midas.services import doc_save
+    s = load_settings()
+    verifying = bool(args.verify_endpoints)
+    if args.approve:
+        plan = model_write.load_plan(s.runs_dir, args.approve, action="doc_save")
+        return _run_with_client(step, lambda c, log: doc_save.execute(c, log, plan, verifying), pass_log=True)
+    env, code = _run_with_client(step + " plan", lambda c, log: {"plan": doc_save.make_plan(c, log, args.save_as, args.expect_file)},
+                                 pass_log=True)
+    if code != EXIT_OK:
+        return env, code
+    env["status"] = "needs_approval"
+    env["data"]["next"] = f"python -m lcs midas save --approve {env['data']['plan']['plan_id']}" + (
+        " --verify-endpoints" if verifying else "")
+    return env, EXIT_NEEDS_APPROVAL
+
+
 def _read_text(path: str) -> str:
     raw = Path(path).read_bytes()
     for enc in ("utf-8-sig", "cp949"):
@@ -380,6 +397,11 @@ def main(argv=None) -> int:
     ge.add_argument("--approve", metavar="PLAN_ID")
     ge.add_argument("--interactive", action="store_true")
     pe.add_argument("--verify-endpoints", action="store_true")
+    psv = pm_sub.add_parser("save", help="모델 파일 저장 (/doc/SAVE) 또는 새 파일로 저장 (--as, /doc/SAVEAS). 계획만 작성 (승인 필요)")
+    psv.add_argument("--as", dest="save_as", metavar="PATH", help="새 파일 경로 (이미 있으면 거부). 이후 MIDAS 는 이 파일을 연 상태")
+    psv.add_argument("--expect-file", metavar="PATH", help="SAVE 확인용: 열린 모델 파일 경로 (수정 시각 변경으로 확인)")
+    psv.add_argument("--approve", metavar="PLAN_ID")
+    psv.add_argument("--verify-endpoints", action="store_true")
     pm_sub.add_parser("check-effstiff", help="유효강성 검토용 하중케이스가 규칙(1.0D+0.25L+0.2S)대로인지 MGT 내보내기로 확인 (모델 변경 없음)")
     pm_sub.add_parser("export-mgt", help="모델을 MGT 파일로 내보내 run 폴더에 저장하고 주요 블록 요약 (모델 변경 없음)")
     pg = pm_sub.add_parser("apply-g3", help="G3 기본값(패널존·하중→질량·RC 설계기준·φ)을 API 로 입력 (승인 필요)")
@@ -455,6 +477,8 @@ def main(argv=None) -> int:
             env, code = _run_with_client(step, _chk, pass_log=True)
         elif args.cmd == "apply-effstiff":
             env, code = _cmd_effstiff(args, step)
+        elif args.cmd == "save":
+            env, code = _cmd_save(args, step)
         elif args.cmd == "export-mgt":
             from lcs.midas.services import mgt_io
             env, code = _run_with_client(step, lambda c, log: mgt_io.export_model(c, log), pass_log=True)

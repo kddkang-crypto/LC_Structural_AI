@@ -512,6 +512,13 @@ class ModelWriteTests(unittest.TestCase):
                     else:
                         st["_MGT"].update(_mgt.split_blocks(path.read_bytes().decode("cp949")))
                     return self._reply(200, {"message": "MIDAS GEN NX command complete"})
+                if key in ("SAVE", "SAVEAS"):  # 모델 파일 쓰기 흉내: SAVEAS 는 열린 파일을 새 경로로 바꿈
+                    if key == "SAVEAS":
+                        st["_FILE"] = self._body()["Argument"]
+                    if st.get("_FILE"):
+                        time.sleep(0.05)
+                        Path(st["_FILE"]).write_bytes(b"MGB" + str(time.time()).encode())
+                    return self._reply(200, {"message": "MIDAS GEN NX command complete"})
                 for i, rec in self._body()["Assign"].items():
                     st[key][i] = rec
                 return self._reply(200, {key: {}})
@@ -691,6 +698,31 @@ class ModelWriteTests(unittest.TestCase):
         self.assertFalse(env["data"]["all_verified"])
         self.assertEqual(env["data"]["failed"]["code"], "GUI_AUTOMATION_FAILED")
         self.assertEqual(self.store["_MGT"]["SET-LOAD-CASE-FOR-CHECK-EFFECTIVE-STIFFNESS"], ["DL, 1", "LL, 0.25"])
+
+    def test_save_as_then_save(self):
+        """SAVEAS 로 시험용 복사본을 만들고, SAVE 는 그 파일의 수정 시각으로 확인. 검증 전에는 막힘, 기존 파일은 덮어쓰지 않음."""
+        copy = Path(self.tmp.name) / "api_test.mgb"
+        code, env = self._run(["midas", "save", "--as", str(copy)])
+        self.assertEqual(code, 2, env)
+        pid = env["data"]["plan"]["plan_id"]
+        self.assertEqual(env["data"]["plan"]["endpoint"], "/doc/SAVEAS")
+        code, env = self._run(["midas", "save", "--approve", pid])
+        self.assertEqual(env["error"]["code"], "ENDPOINT_BLOCKED")
+        self.assertFalse(copy.exists())
+        code, env = self._run(["midas", "save", "--approve", pid, "--verify-endpoints"])
+        self.assertEqual(code, 0, env)
+        self.assertTrue(env["data"]["all_verified"], env)
+        self.assertEqual(env["data"]["verified_endpoints"], ["POST /doc/SAVEAS"])
+        # 같은 경로로 다시 SAVEAS → 덮어쓰기 거부
+        code, env = self._run(["midas", "save", "--as", str(copy)])
+        self.assertEqual(code, 1, env)
+        # SAVE: 열린 파일(복사본) 수정 시각 변경 확인
+        code, env = self._run(["midas", "save", "--expect-file", str(copy), "--verify-endpoints"])
+        self.assertEqual(code, 2, env)
+        code, env = self._run(["midas", "save", "--approve", env["data"]["plan"]["plan_id"], "--verify-endpoints"])
+        self.assertEqual(code, 0, env)
+        self.assertTrue(env["data"]["all_verified"], env)
+        self.assertEqual(env["data"]["reason"], "파일 수정 시각 변경 확인")
 
     def test_gui_shell_build_text(self):
         from lcs.midas import gui_shell

@@ -104,6 +104,13 @@ run: 20261202-170751_midas_probe · 모델: 00_Pushover_Seismic_Loads.xlsm 대�
   보내는 텍스트: 현재 *UNIT + 유효강성 블록, CRLF. 적용 전후 MGT 내보내기로 대상 블록 일치·나머지 블록 불변 확인
 - 검증 실행: `p3_apply_effstiff.bat` → 결과 run_id·GEN NX 버전을 여기 기록한 뒤 verified 로 바꾼다
 
+## API 변경이 해석 뒤 사라짐 (2026-12-03, 원인 확인 중)
+
+- seismic run 20261203-153747: PUT /db/EIGV 12→15 재조회 15 확인 → POST /doc/ANAL(8.5초) → 결과 모드 12개, GET /db/EIGV = 12.
+  1차에서 MIDAS 가 자동 추가한 SPLC 모드 13~15 도 사라짐 → 저장하지 않은 API 변경 전체가 해석 시점에 버려진 것으로 추정
+- 2차 PUT /db/SPLC(모드 15개)는 "응답스펙트럼하중조건 데이터(이름:Rx)에 오류가 있습니다.(항목:Mode Shape Factor)" 로 거부 (모드 12개 모델)
+- 확인 시험: 복사본으로 SAVEAS → EIGV 15 → SAVE → ANAL → EIGV·모드 수 확인 (`midas save`)
+
 ## 남은 L0 시험
 
 - 키 오류: 환경변수를 틀린 값으로 바꾸고 `midas status` → 응답 원문 기록
