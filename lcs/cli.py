@@ -43,6 +43,24 @@ def _emit(env: dict) -> None:
         sys.stdout.buffer.write((text + "\n").encode("utf-8"))
 
 
+def _console_confirm(question: str, env: dict) -> bool:
+    """사람이 콘솔에서 계획을 보고 Y/N 으로 승인 (--interactive). GUI 는 CONFIRM 을 바꿔 끼운다."""
+    _emit(env)
+    return input(f"\n{question} (Y/N): ").strip().upper() == "Y"
+
+
+def _console_ask(question: str, detail: dict) -> bool:
+    """실행 중간 질문 (seismic run --interactive)."""
+    print("\n[질문] " + question)
+    print(json.dumps(detail, ensure_ascii=False, indent=2, default=str)[:3000])
+    return input("계속할까요? (Y/N): ").strip().upper() == "Y"
+
+
+# 사람 승인 창구. 기본은 콘솔, GUI(lcs.gui)는 대화상자로 바꾼다. 에이전트는 --interactive 를 쓰지 않으므로 거치지 않는다.
+CONFIRM = _console_confirm
+ASK = _console_ask
+
+
 def _cmd_config_check(args) -> dict:
     s = load_settings(require_key=False)
     return {
@@ -102,9 +120,7 @@ def _cmd_analyze(args, step):
         env["data"]["next"] = f"python -m lcs midas analyze --approve {plan['plan_id']}"
         return env, EXIT_NEEDS_APPROVAL
 
-    _emit(env)
-    ans = input("\n위 내용으로 해석을 실행할까요? (Y/N): ").strip().upper()
-    if ans != "Y":
+    if not CONFIRM("위 내용으로 해석을 실행할까요?", env):
         env["status"] = "cancelled"
         return env, EXIT_FAIL
     return _run_with_client(step, lambda c: analysis.execute(c, plan, timeout))
@@ -199,9 +215,7 @@ def _finish_write_plan(args, env, code, verifying, step):
         env["data"]["next"] = f"python -m lcs midas {args.cmd} --approve {plan['plan_id']}{flag}"
         return env, EXIT_NEEDS_APPROVAL
 
-    _emit(env)
-    ans = input("\n위 변경 내용을 모델에 적용할까요? 적용 전 현재 값은 백업됩니다. (Y/N): ").strip().upper()
-    if ans != "Y":
+    if not CONFIRM("위 변경 내용을 모델에 적용할까요? 적용 전 현재 값은 백업됩니다.", env):
         env["status"] = "cancelled"
         return env, EXIT_FAIL
     return _run_with_client(step, lambda c, log: model_write.execute(c, log, plan, verifying), pass_log=True)
@@ -242,10 +256,8 @@ def _cmd_effstiff(args, step):
         env["data"]["next"] = f"python -m lcs midas apply-effstiff --approve {plan['plan_id']}" + (
             " --verify-endpoints" if verifying else "")
         return env, EXIT_NEEDS_APPROVAL
-    _emit(env)
     how = "MGT Command Shell 화면 자동조작으로" if plan.get("method") == "shell" else "MGT 가져오기로"
-    ans = input(f"\n위 변경 내용을 {how} 적용할까요? 적용 전 모델을 MGT 로 백업합니다. (Y/N): ").strip().upper()
-    if ans != "Y":
+    if not CONFIRM(f"위 변경 내용을 {how} 적용할까요? 적용 전 모델을 MGT 로 백업합니다.", env):
         env["status"] = "cancelled"
         return env, EXIT_FAIL
     return _run_with_client(step, lambda c, log: mgt_io.execute_block(c, log, plan, verifying), pass_log=True)
@@ -259,11 +271,6 @@ def _cmd_seismic_run(args, step):
     wbp = Path(args.workbook)
     wbp = wbp if wbp.is_absolute() else PROJECT_ROOT / wbp
 
-    def ask_console(q, d):
-        print("\n[질문] " + q)
-        print(json.dumps(d, ensure_ascii=False, indent=2, default=str)[:3000])
-        return input("계속할까요? (Y/N): ").strip().upper() == "Y"
-
     if args.approve:
         plan = srun.load_plan(s.runs_dir, args.approve)
         return _run_with_client(step, lambda c, log: srun.execute(c, log, plan, lambda q, d: False, timeout), pass_log=True)
@@ -276,12 +283,10 @@ def _cmd_seismic_run(args, step):
         env["status"] = "needs_approval"
         env["data"]["next"] = f"python -m lcs seismic run --approve {plan['plan_id']}"
         return env, EXIT_NEEDS_APPROVAL
-    _emit(env)
-    ans = input("\n위 계획으로 지진하중 전체 흐름을 실행할까요? 단계마다 백업·재확인하고, 판단이 필요하면 멈추고 묻습니다. (Y/N): ")
-    if ans.strip().upper() != "Y":
+    if not CONFIRM("위 계획으로 지진하중 전체 흐름을 실행할까요? 단계마다 백업·재확인하고, 판단이 필요하면 멈추고 묻습니다.", env):
         env["status"] = "cancelled"
         return env, EXIT_FAIL
-    return _run_with_client(step, lambda c, log: srun.execute(c, log, plan, ask_console, timeout), pass_log=True)
+    return _run_with_client(step, lambda c, log: srun.execute(c, log, plan, lambda q, d: ASK(q, d), timeout), pass_log=True)
 
 
 def _run_local(step: str, fn):
@@ -322,6 +327,21 @@ def _cmd_excel(args, step):
         return _run_local(step, _prep)
 
     wbpath = _abs(args.workbook)
+    if args.cmd == "set-input":
+        from lcs.excel.workbook import normalize_inputs
+        vals = normalize_inputs({k: getattr(args, k) for k in ("design_spectrum", "zone", "ie", "r", "s", "site",
+                                                              "fv80", "eigen", "phi_criteria")})
+        if not vals:
+            raise ExcelError("바꿀 입력값이 없습니다. --r 3 처럼 옵션을 주세요.", {})
+
+        def _set(log):
+            wb = SeismicWorkbook(wbpath)
+            before = wb.read_inputs()
+            changed = wb.set_inputs(vals)
+            return {"workbook": str(wbpath), "changed": changed,
+                    "inputs": {k: before.get(k) if k not in vals else vals[k] for k in vals},
+                    "calc": {k: v for k, v in wb.read_inputs().items() if k in ("sds", "fa", "sd1", "fv")}}
+        return _run_local(step, _set)
     if args.cmd == "check":
         return _run_local(step, lambda log: {"workbook": str(wbpath), "inputs": SeismicWorkbook(wbpath).read_inputs()})
 
@@ -361,6 +381,13 @@ def _save_early_failure(step: str, env: dict) -> None:
 
 
 def main(argv=None) -> int:
+    env, code = run(argv)
+    _emit(env)
+    return code
+
+
+def run(argv=None) -> tuple[dict, int]:
+    """명령을 실행하고 (결과 JSON, 종료 코드) 를 돌려준다. 출력은 하지 않는다 (GUI 가 직접 부를 때 사용)."""
     p = argparse.ArgumentParser(prog="lcs", description="LC_Structural_AI 명령어")
     sub = p.add_subparsers(dest="group", required=True)
 
@@ -425,6 +452,18 @@ def main(argv=None) -> int:
     xp = px_sub.add_parser("prepare", help="원본 엑셀을 작업 폴더로 복사 (이미 있으면 그대로 사용)")
     xp.add_argument("--folder", default=str(Path("work")), help="작업 폴더 (기본: 프로젝트의 work)")
     xp.add_argument("--source", default=r"C:\midas_auto\xlsx\Pushover_Seismic_Loads.xlsm")
+    xs = px_sub.add_parser("set-input", help="지진하중 시트 입력값 쓰기 (work 사본만, MIDAS 변경 없음). 쓴 뒤 다시 읽어 확인하고 저장")
+    xs.add_argument("--workbook", default=str(Path("work") / "00 Pushover_Seismic_Loads.xlsm"))
+    xs.add_argument("--design-spectrum", metavar="TEXT", help="C1 설계스펙트럼 (예: KDS(41-17-00:2019))")
+    xs.add_argument("--zone", type=int, choices=[1, 2], help="C2 지진구역")
+    xs.add_argument("--ie", type=float, help="B3 중요도계수 IE")
+    xs.add_argument("--r", type=float, help="D3 반응수정계수 R (협의 #17: 모델마다 사용자가 입력)")
+    xs.add_argument("--s", type=float, help="B4 유효지반가속도 S")
+    xs.add_argument("--site", choices=["S1", "S2", "S3", "S4", "S5"], help="D4 지반분류")
+    xs.add_argument("--fv80", choices=["on", "off"], help="E6 Fv 80%% 적용 (S4 지반만 의미 있음, 협의 #3)")
+    xs.add_argument("--eigen", type=int, metavar="N", help="F1 고유치 개수")
+    xs.add_argument("--criteria", dest="phi_criteria", choices=["설계기준", "진단기준", "내진기준", "design", "diagnosis", "seismic"],
+                    help="C7 강도감소계수 기준")
     for name, hlp in (("check", "엑셀을 열어 입력값·계산값(Sds, Fa, 모드 번호 등) 읽기 (엑셀 변경 없음)"),
                       ("spectrum", "Spectrum_Function 매크로 실행 → Spectrum.txt 내용 요약 (MIDAS 변경 없음)"),
                       ("fill-results", "MIDAS 해석 결과를 Mode_Shape·Story·Input 시트에 쓰고 고차모드_판정 실행, Python 판정과 비교")):
@@ -485,7 +524,6 @@ def main(argv=None) -> int:
             env, code = _run_with_client(step, lambda c, log: mgt_io.export_model(c, log), pass_log=True)
         else:
             p.error(f"알 수 없는 명령: {step}")
-            return EXIT_FAIL
     except LcsError as e:
         env, code = _envelope("failed", step, error=e.to_dict()), EXIT_FAIL
         _save_early_failure(step, env)
@@ -495,9 +533,7 @@ def main(argv=None) -> int:
                                                "detail": {"traceback": traceback.format_exc()}})
         code = EXIT_FAIL
         _save_early_failure(step, env)
-
-    _emit(env)
-    return code
+    return env, code
 
 
 if __name__ == "__main__":

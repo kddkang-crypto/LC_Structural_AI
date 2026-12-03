@@ -92,4 +92,6 @@ runs\              실행 기록 (git 제외)
 | --- | --- |
 | `git_save.bat` | 바뀐 내용을 기록하고 GitHub 에 올리기 (메시지 한 줄 입력) |
 
+화면으로 쓰려면 `p6_gui.bat`(GUI), 번호 메뉴는 `lcs_menu.bat`.
+
 `runs\`, `config\settings.json`, PDF, MIDAS 모델 파일은 기록하지 않는다 (.gitignore).

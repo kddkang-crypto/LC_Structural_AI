@@ -1,0 +1,294 @@
+"""지진하중 GUI (P6) — 기존 legacy/Pushover_Seismic_Loads.py 화면을 CLI 기능 호출형으로 바꾼 것.
+
+화면 자동조작·클립보드 대신 `lcs.cli.run([...])` 을 그대로 부른다. 결과·기록은 CLI 와 같이 runs\\ 에 남는다.
+모델을 바꾸는 명령은 `--interactive` 로 부르고, 승인 질문(cli.CONFIRM)·중간 질문(cli.ASK)을 대화상자로 바꿔 끼운다.
+즉 GUI 의 [승인] 은 사람이 콘솔에서 Y 를 누르는 것과 같다. 에이전트(Claude)는 이 GUI 를 쓰지 않는다.
+
+실행: python -m lcs.gui   (p6_gui.bat)
+"""
+from __future__ import annotations
+
+import json
+import os
+import queue
+import threading
+import tkinter as tk
+from tkinter import messagebox, scrolledtext, ttk
+
+from lcs import cli
+
+WORKBOOK = os.path.join("work", "00 Pushover_Seismic_Loads.xlsm")
+FIELDS = [  # key, 라벨, 종류
+    ("design_spectrum", "Design Spectrum", "entry"),
+    ("zone", "Seismic Zone", ("1", "2")),
+    ("ie", "IE", "entry"),
+    ("s", "S", "entry"),
+    ("r", "R", "entry"),
+    ("site", "Site", ("S1", "S2", "S3", "S4", "S5")),
+    ("fv80", "Fv 80% (S4)", "check"),
+    ("eigen", "Eigen", "entry"),
+    ("phi_criteria", "강도감소계수", ("설계기준", "진단기준", "내진기준")),
+]
+CLI_FLAG = {"design_spectrum": "--design-spectrum", "zone": "--zone", "ie": "--ie", "s": "--s", "r": "--r",
+            "site": "--site", "eigen": "--eigen", "phi_criteria": "--criteria"}
+BIG_KEYS = {"ops", "backup", "before", "raw", "mass_table"}
+
+
+def _fmt_num(v) -> str:
+    if isinstance(v, float) and v.is_integer():
+        return str(int(v))
+    return "" if v is None else str(v)
+
+
+def summarize(env: dict, limit: int = 20000) -> str:
+    """CLI 결과 JSON → 사람이 읽을 요약 (계획 승인창·로그용)."""
+    lines = [f"[{env.get('status')}] {env.get('step')}  run_id={env.get('run_id')}"]
+    err = env.get("error")
+    if err:
+        lines.append(f"오류 {err.get('code')}: {err.get('message')}")
+    data = env.get("data") or {}
+    for key in ("message", "next"):
+        if data.get(key):
+            lines.append(f"{key}: {data[key]}")
+    for w in (env.get("warnings") or []) + ((data.get("plan") or {}).get("warnings") or []):
+        lines.append(f"경고 {w.get('code', '')}: {w.get('message', w)}" if isinstance(w, dict) else f"경고: {w}")
+    body = data.get("plan", data)
+    if isinstance(body, dict):
+        body = {k: v for k, v in body.items() if k not in BIG_KEYS}
+    text = json.dumps(body, ensure_ascii=False, indent=2, default=str)
+    lines.append(text if len(text) <= limit else text[:limit] + "\n… (생략, 전체는 run 폴더의 result.json)")
+    return "\n".join(lines)
+
+
+class App:
+    def __init__(self, root: tk.Tk):
+        self.root = root
+        root.title("LC_Structural_AI 지진하중")
+        self.vars: dict[str, tk.Variable] = {}
+        self.buttons: list[tk.Button] = []
+        self.busy = False
+        self.last_run_dir: str | None = None
+        self._ui_queue: queue.Queue = queue.Queue()
+        self._build()
+        root.after(100, self._drain)
+
+    # -- 화면 ----------------------------------------------------------------
+    def _build(self):
+        main = ttk.Frame(self.root, padding=12)
+        main.pack(fill="both", expand=True)
+        form = ttk.LabelFrame(main, text=f"입력값 (엑셀 {WORKBOOK} 지진하중 시트)", padding=8)
+        form.grid(row=0, column=0, sticky="nsew")
+        for i, (key, label, kind) in enumerate(FIELDS):
+            ttk.Label(form, text=label, width=16).grid(row=i, column=0, sticky="w", pady=2)
+            if kind == "entry":
+                v = tk.StringVar()
+                ttk.Entry(form, textvariable=v, width=28).grid(row=i, column=1, sticky="w")
+            elif kind == "check":
+                v = tk.BooleanVar()
+                ttk.Checkbutton(form, variable=v).grid(row=i, column=1, sticky="w")
+            else:
+                v = tk.StringVar()
+                fr = ttk.Frame(form)
+                fr.grid(row=i, column=1, sticky="w")
+                for opt in kind:
+                    ttk.Radiobutton(fr, text=opt, value=opt, variable=v).pack(side="left")
+            self.vars[key] = v
+        r = len(FIELDS)
+        ttk.Label(form, text="적설 Pf (kN/m²)", width=16).grid(row=r, column=0, sticky="w", pady=2)
+        self.vars["snow_pf"] = tk.StringVar()
+        ttk.Entry(form, textvariable=self.vars["snow_pf"], width=10).grid(row=r, column=1, sticky="w")
+        ttk.Label(form, text="G3 입력 때만 사용. 적설 케이스 없으면 비움").grid(row=r + 1, column=1, sticky="w")
+
+        bar = ttk.Frame(form)
+        bar.grid(row=r + 2, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        self._btn(bar, "엑셀에서 읽기", self.load_inputs)
+        self._btn(bar, "입력 저장", self.save_inputs)
+
+        acts = ttk.LabelFrame(main, text="MIDAS 작업 (모델 변경은 계획을 보여준 뒤 [승인] 해야 적용)", padding=8)
+        acts.grid(row=1, column=0, sticky="ew", pady=8)
+        self._btn(acts, "1. 접속 확인", lambda: self.start(["midas", "status"]))
+        self._btn(acts, "2. G3 기본값 입력", self.apply_g3)
+        self._btn(acts, "3. 유효강성 하중케이스 입력", self.apply_effstiff)
+        self._btn(acts, "4. 지진하중 전체 실행", self.seismic_run)
+        self._btn(acts, "결과 점검", lambda: self.start(["seismic", "check"]))
+        self._btn(acts, "결과 폴더 열기", self.open_run_dir, track=False)
+
+        self.log = scrolledtext.ScrolledText(main, width=100, height=22, font=("Consolas", 9))
+        self.log.grid(row=2, column=0, sticky="nsew")
+        main.rowconfigure(2, weight=1)
+        main.columnconfigure(0, weight=1)
+        self.status = tk.StringVar(value="준비")
+        ttk.Label(main, textvariable=self.status).grid(row=3, column=0, sticky="w")
+
+    def _btn(self, parent, text, cmd, track=True):
+        b = ttk.Button(parent, text=text, command=cmd)
+        b.pack(side="left", padx=3)
+        if track:
+            self.buttons.append(b)
+        return b
+
+    def write(self, text: str):
+        self.log.insert("end", text + "\n")
+        self.log.see("end")
+
+    # -- 작업 스레드 ↔ 화면 -------------------------------------------------------
+    def _drain(self):
+        while True:
+            try:
+                fn = self._ui_queue.get_nowait()
+            except queue.Empty:
+                break
+            fn()
+        self.root.after(100, self._drain)
+
+    def _on_ui(self, fn):
+        """작업 스레드에서 화면 함수를 부르고 결과를 기다린다."""
+        box, done = {}, threading.Event()
+
+        def call():
+            try:
+                box["v"] = fn()
+            finally:
+                done.set()
+        self._ui_queue.put(call)
+        done.wait()
+        return box.get("v")
+
+    def confirm(self, question: str, env: dict) -> bool:
+        return bool(self._on_ui(lambda: self._dialog("승인 요청", question, summarize(env))))
+
+    def ask(self, question: str, detail: dict) -> bool:
+        text = json.dumps(detail, ensure_ascii=False, indent=2, default=str)[:20000]
+        return bool(self._on_ui(lambda: self._dialog("실행 중 질문", question + "\n계속할까요?", text)))
+
+    def _dialog(self, title: str, question: str, body: str) -> bool:
+        win = tk.Toplevel(self.root)
+        win.title(title)
+        win.transient(self.root)
+        win.grab_set()
+        txt = scrolledtext.ScrolledText(win, width=110, height=30, font=("Consolas", 9))
+        txt.insert("1.0", body)
+        txt.configure(state="disabled")
+        txt.pack(fill="both", expand=True, padx=8, pady=8)
+        ttk.Label(win, text=question, wraplength=760).pack(padx=8, anchor="w")
+        res = {"ok": False}
+        bar = ttk.Frame(win)
+        bar.pack(pady=8)
+
+        def close(ok):
+            res["ok"] = ok
+            win.destroy()
+        ttk.Button(bar, text="승인", command=lambda: close(True)).pack(side="left", padx=6)
+        ttk.Button(bar, text="취소", command=lambda: close(False)).pack(side="left", padx=6)
+        win.protocol("WM_DELETE_WINDOW", lambda: close(False))
+        self.root.wait_window(win)
+        return res["ok"]
+
+    def start(self, argv: list[str], then=None):
+        """CLI 명령(들)을 작업 스레드에서 실행. argv 가 list 의 list 면 차례로, 실패하면 멈춤."""
+        if self.busy:
+            return
+        seq = argv if argv and isinstance(argv[0], list) else [argv]
+        self._set_busy(True)
+
+        def work():
+            cli.CONFIRM, cli.ASK = self.confirm, self.ask
+            env = None
+            try:
+                for a in seq:
+                    self._ui_queue.put(lambda a=a: self.write("\n> python -m lcs " + " ".join(a)))
+                    try:
+                        env, code = cli.run(a)
+                    except SystemExit:
+                        env, code = {"status": "failed", "step": " ".join(a),
+                                     "error": {"code": "BAD_ARGS", "message": "명령 인자 오류"}}, 1
+                    self._ui_queue.put(lambda e=env: self._show(e))
+                    if code != cli.EXIT_OK:
+                        break
+                if then and env and env.get("status") == "ok":
+                    self._ui_queue.put(lambda e=env: then(e))
+            finally:
+                cli.CONFIRM, cli.ASK = cli._console_confirm, cli._console_ask
+                self._ui_queue.put(lambda: self._set_busy(False))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _show(self, env: dict):
+        if env.get("run_dir"):
+            self.last_run_dir = env["run_dir"]
+        self.write(summarize(env, limit=4000))
+        self.status.set(f"{env.get('step')}: {env.get('status')}")
+        if env.get("status") == "failed":
+            err = env.get("error") or {}
+            messagebox.showerror("실패", f"{err.get('code')}: {err.get('message')}\n\n기록: {env.get('run_dir')}")
+
+    def _set_busy(self, busy: bool):
+        self.busy = busy
+        for b in self.buttons:
+            b.state(["disabled"] if busy else ["!disabled"])
+        if busy:
+            self.status.set("실행 중…")
+
+    # -- 입력값 ----------------------------------------------------------------
+    def load_inputs(self):
+        def fill(env):
+            inp = env["data"].get("inputs", {})
+            for key, _, kind in FIELDS:
+                v = inp.get(key)
+                if kind == "check":
+                    self.vars[key].set(bool(v))
+                else:
+                    self.vars[key].set(_fmt_num(v))
+        self.start([["excel", "prepare"], ["excel", "check"]], then=fill)
+
+    def input_args(self) -> list[str]:
+        args = []
+        for key, _, kind in FIELDS:
+            if kind == "check":
+                args += ["--fv80", "on" if self.vars[key].get() else "off"]
+            else:
+                v = str(self.vars[key].get()).strip()
+                if v:
+                    args += [CLI_FLAG[key], v]
+        return args
+
+    def save_inputs(self):
+        self.start(["excel", "set-input"] + self.input_args())
+
+    # -- MIDAS 작업 ---------------------------------------------------------------
+    def apply_g3(self):
+        crit = self.vars["phi_criteria"].get() or "내진기준"
+        argv = ["midas", "apply-g3", "--criteria", crit, "--interactive", "--verify-endpoints"]
+        pf = self.vars["snow_pf"].get().strip()
+        if pf:
+            argv += ["--snow-pf", pf]
+        self.start(argv)
+
+    def apply_effstiff(self):
+        if not messagebox.askokcancel(
+                "화면 자동조작", "MGT Command Shell 을 화면 자동조작으로 엽니다.\n"
+                "계획을 승인한 뒤 끝날 때까지 마우스·키보드를 건드리지 마세요.\n"
+                "MIDAS 에서 다른 파일을 열거나 바꾸지 마세요."):
+            return
+        self.start(["midas", "apply-effstiff", "--interactive"])
+
+    def seismic_run(self):
+        self.start([["excel", "prepare"], ["excel", "set-input"] + self.input_args(),
+                    ["seismic", "run", "--interactive"]])
+
+    def open_run_dir(self):
+        target = self.last_run_dir if self.last_run_dir and os.path.isdir(self.last_run_dir) else os.path.abspath("runs")
+        if os.path.isdir(target):
+            os.startfile(target)
+
+
+def main():
+    from lcs.core.config import PROJECT_ROOT
+    os.chdir(PROJECT_ROOT)
+    root = tk.Tk()
+    app = App(root)
+    app.load_inputs()
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()

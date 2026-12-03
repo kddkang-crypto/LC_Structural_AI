@@ -24,12 +24,12 @@ MIDAS GEN NX 의 구조 설계 업무를 AI 가 수행하고 결과를 사용자
 | P5-1 | 엑셀 연결: 시트 배치를 API 데이터로 재현, 엑셀 판정 = Python 판정 (실측 일치) | 완료 |
 | P5-2 | 전체 흐름 `seismic run` (혼합 승인) | 완료 — 실측 run 20261203-154413 (Eigen 12, 질량 100%, 고차모드 없음 → 비선형정적, 엑셀 = Python) |
 | P5-3 | 기존 프로그램 결과와 동등성(L4) 비교 | 완료 — 같은 모델에서 기존 프로그램 결과와 동일 (2026-12-03 사용자 확인, run 20261203-154413) |
-| P6 | bat 메뉴 통합, GUI, Claude Code 시험 | 대기 |
+| P6 | bat 메뉴 통합, GUI, Claude Code 시험 | 진행 중 — GUI(`p6_gui.bat`)·메뉴(`lcs_menu.bat`)·`excel set-input` 코드 완료, 사용자 화면 시험 전. 에이전트 승인 실행은 P5 에서 이미 1회 성공(run 20261203-154413) |
 | 이후 | 푸시오버 하중(#16), 선형동적절차 적용조건(#19), C:\midas_auto 01~04 이전 | 대기 |
 
 ## 3. 다음 할 일 (순서대로)
 
-1. P6 (bat 메뉴 통합, GUI) — GUI 에 R 개별 입력 칸 (#17)
+1. P6 GUI 사용자 시험: `p6_gui.bat` → [엑셀에서 읽기] 값 확인 → [입력 저장] → [1. 접속 확인] → 필요 시 [4. 지진하중 전체 실행]. 결과를 보고 다듬기
 2. 푸시오버 하중(#16): 원본은 `legacy/vba/Module2.bas` (기준 파일 C:\midas_auto\xlsx\Pushover_Seismic_Loads.xlsm 에서 내보냄, *LOADCOMB 포함). 입력 셀은 고차모드!L10~M13·L14~L17·P17·Q17 (decisions.md).
    협의 필요: SEIS 파라미터 고정값, PUSHOVER-CTRL `DL,1 / LL,0.25` 고정(#21 과 다름), 층하중 조합 3 방식의 기본값
 3. GitHub 반영: `git_save.bat` (2026-12-03 현재 로컬 main 이 GitHub 보다 앞섬)
@@ -57,6 +57,8 @@ MIDAS GEN NX 의 구조 설계 업무를 AI 가 수행하고 결과를 사용자
 | p3_apply_mgt.bat / p3_restore_last.bat | MGT(Spectrum.txt) 적용 / 마지막 적용 되돌리기 | 승인 후 |
 | p5_excel_test.bat / p5_excel_fill.bat | 엑셀 연결 시험 / 해석 결과를 엑셀에 쓰고 판정 비교 | 해석만 (승인 후) |
 | **p5_seismic_run.bat** | **지진하중 전체 실행** | 승인 1회 + 필요 시 질문 |
+| **p6_gui.bat** | **GUI**: 입력값(R 포함) 읽기·저장, 접속 확인, G3, 유효강성, 전체 실행, 결과 점검. 승인은 계획 창의 [승인] | 승인 후 |
+| lcs_menu.bat | 위 bat 들을 번호로 고르는 메뉴 | — |
 | git_save.bat | Git 저장 + GitHub 올리기 | — |
 
 CLI 전체: `python -m lcs --help`. 명령마다 JSON 한 개를 출력한다:
@@ -84,7 +86,8 @@ lcs/
     gui_shell.py              MGT Command Shell 화면 자동조작 (Ctrl+F12 → 붙여넣기 → Run/Close 이미지 클릭), gui_png\ 버튼 이미지
   excel/
     layouts.py                MIDAS 표 → 기존 엑셀 붙여넣기 배치 (Mode_Shape·Story·Input), 셀 단위 일치 검증됨
-    workbook.py               엑셀 COM (입력 셀, G3~G7 단계 플래그, 매크로 실행, 쓰기 후 재확인)
+    workbook.py               엑셀 COM (입력 셀·normalize_inputs·set_inputs, G3~G7 단계 플래그, 매크로 실행, 쓰기 후 재확인)
+  gui.py                      P6 GUI (tkinter). cli.run() 을 부르고 승인 질문(cli.CONFIRM·ASK)을 대화상자로 바꿔 끼움
   workflows/seismic_loads/
     judge.py                  공학 판정: 질량참여율 90%, Eigen 재시도 50~500, 고차모드 1.30
     mass_source.py            질량·유효강성 하중케이스 규칙 (창고·영구설비·적설)

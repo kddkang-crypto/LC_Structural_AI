@@ -377,6 +377,24 @@ class AnalysisFlowTests(unittest.TestCase):
             code = cli.main(argv)
         return code, json.loads(buf.getvalue())
 
+    def test_interactive_uses_confirm_hook(self):
+        """--interactive 승인은 cli.CONFIRM 을 거친다 (GUI 가 대화상자로 바꿔 끼움). 취소하면 실행 안 됨."""
+        asked = []
+        old = cli.CONFIRM
+        try:
+            cli.CONFIRM = lambda q, env: asked.append((q, env["data"]["plan"]["plan_id"])) or False
+            env, code = cli.run(["midas", "analyze", "--interactive"])
+            self.assertEqual((code, env["status"]), (1, "cancelled"))
+            self.assertFalse(self.state["analyzed"])
+            cli.CONFIRM = lambda q, env: True
+            env, code = cli.run(["midas", "analyze", "--interactive"])
+            self.assertEqual((code, env["status"]), (0, "ok"))
+            self.assertTrue(self.state["analyzed"])
+        finally:
+            cli.CONFIRM = old
+        self.assertEqual(len(asked), 1)
+        self.assertIn("해석", asked[0][0])
+
     def test_plan_then_approve(self):
         code, env = self._run(["midas", "analyze"])
         self.assertEqual((code, env["status"]), (2, "needs_approval"))
@@ -1098,3 +1116,48 @@ def test_seismic_run_eigen_retry_then_stage2(tmp_path=None):
     finally:
         for mod, name, val in reversed(saved):
             setattr(mod, name, val)
+
+
+class P6Tests(unittest.TestCase):
+    def test_normalize_inputs(self):
+        from lcs.excel.workbook import ExcelError, normalize_inputs
+        got = normalize_inputs({"r": "3", "zone": "2", "site": "s4", "fv80": "on", "eigen": "12.0",
+                                "phi_criteria": "diagnosis", "ie": None, "s": ""})
+        self.assertEqual(got, {"r": 3.0, "zone": 2, "site": "S4", "fv80": True, "eigen": 12, "phi_criteria": "진단기준"})
+        for bad in ({"r": "0"}, {"zone": "3"}, {"site": "S6"}, {"eigen": "0"}, {"phi_criteria": "x"}, {"r": "abc"}, {"foo": 1}):
+            with self.assertRaises(ExcelError):
+                normalize_inputs(bad)
+
+    def test_set_input_without_values_fails(self):
+        env, code = cli.run(["excel", "set-input"])
+        self.assertEqual(code, 1)
+        self.assertEqual(env["error"]["code"], "EXCEL_ERROR")
+
+    def test_gui_summary_and_args(self):
+        from lcs import gui
+        env = {"status": "needs_approval", "step": "midas apply-g3 plan", "run_id": "x", "warnings": [],
+               "data": {"plan": {"plan_id": "p1", "changes": [{"path": "/db/LTOM", "from": 1, "to": 2}],
+                                 "ops": ["큰 내용"], "warnings": [{"code": "W1", "message": "경고문"}]}}}
+        s = gui.summarize(env)
+        self.assertIn("p1", s)
+        self.assertIn("경고 W1: 경고문", s)
+        self.assertNotIn("큰 내용", s)
+        self.assertEqual(gui._fmt_num(12.0), "12")
+        try:
+            import tkinter as tk
+            root = tk.Tk()
+        except Exception as e:  # 화면이 없는 환경
+            self.skipTest(f"tkinter 화면 없음: {e}")
+        try:
+            root.withdraw()
+            app = gui.App(root)
+            app.vars["r"].set("3")
+            app.vars["site"].set("S4")
+            app.vars["fv80"].set(True)
+            args = app.input_args()
+            self.assertIn("--r", args)
+            self.assertEqual(args[args.index("--r") + 1], "3")
+            self.assertEqual(args[args.index("--fv80") + 1], "on")
+            self.assertNotIn("--ie", args)  # 빈 칸은 바꾸지 않음
+        finally:
+            root.destroy()

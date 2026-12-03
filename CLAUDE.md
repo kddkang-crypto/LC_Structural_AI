@@ -47,6 +47,12 @@ MIDAS API 실측 주의사항이 정리되어 있다. 사용자와의 대화는 
 - 엑셀 작업은 `work\00 Pushover_Seismic_Loads.xlsm` 사본으로만 한다. 원본(`C:\midas_auto\xlsx`)은 건드리지 않는다.
 - 변경 후 `python -m pytest -q tests` 가 모두 통과해야 한다.
 
+## GUI (P6)
+
+- `p6_gui.bat`(`python -m lcs.gui`)은 사람이 쓰는 화면이다. GUI 의 [승인] 은 사람이 콘솔에서 Y 를 누르는 것(`--interactive`)과 같다.
+  에이전트는 GUI 를 실행하지 않고, 지금처럼 계획 → 채팅 승인 → `--approve` 를 쓴다.
+- `excel set-input` 은 work 사본의 입력 셀만 바꾼다 (MIDAS 변경 없음). R 등 입력값은 사용자가 정한 값만 넣는다 (협의 #17).
+
 ## 보안
 
 - MAPI-Key 를 파일, 로그, 커밋, 채팅에 남기지 않는다. 환경변수 `MIDAS_MAPI_KEY` 로만 쓴다.

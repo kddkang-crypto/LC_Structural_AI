@@ -33,6 +33,51 @@ class ExcelError(LcsError):
     code = "EXCEL_ERROR"
 
 
+PHI_ALIASES = {"design": "설계기준", "diagnosis": "진단기준", "seismic": "내진기준"}
+SITES = ("S1", "S2", "S3", "S4", "S5")
+
+
+def normalize_inputs(raw: dict) -> dict:
+    """사용자 입력(CLI·GUI) → 엑셀에 쓸 값. None 은 '바꾸지 않음'. 잘못된 값은 ExcelError."""
+    out = {}
+    for k, v in raw.items():
+        if v is None or v == "":
+            continue
+        if k not in INPUT_CELLS:
+            raise ExcelError(f"알 수 없는 입력 항목: {k}", {"allowed": list(INPUT_CELLS)})
+        try:
+            if k == "design_spectrum":
+                v = str(v).strip()
+            elif k in ("zone", "eigen"):
+                v = int(float(v))
+                if k == "zone" and v not in (1, 2):
+                    raise ValueError("지진구역은 1 또는 2")
+                if k == "eigen" and v < 1:
+                    raise ValueError("Eigen 은 1 이상")
+            elif k in ("ie", "r", "s"):
+                v = float(v)
+                if v <= 0:
+                    raise ValueError("0 보다 커야 합니다")
+            elif k == "site":
+                v = str(v).strip().upper()
+                if v not in SITES:
+                    raise ValueError("지반은 S1~S5")
+            elif k == "fv80":
+                if isinstance(v, str):
+                    if v.lower() not in ("on", "off", "true", "false"):
+                        raise ValueError("on/off")
+                    v = v.lower() in ("on", "true")
+                v = bool(v)
+            elif k == "phi_criteria":
+                v = PHI_ALIASES.get(v, v)
+                if v not in ("설계기준", "진단기준", "내진기준"):
+                    raise ValueError("설계기준·진단기준·내진기준 중 하나")
+        except (TypeError, ValueError) as e:
+            raise ExcelError(f"입력값이 올바르지 않습니다: {k}={raw[k]!r} ({e})", {"key": k, "value": raw[k]})
+        out[k] = v
+    return out
+
+
 def _com():
     try:
         import pythoncom
@@ -91,6 +136,22 @@ class SeismicWorkbook:
             if k not in INPUT_CELLS:
                 raise ExcelError(f"알 수 없는 입력 항목: {k}", {"allowed": list(INPUT_CELLS)})
             ws.Range(INPUT_CELLS[k]).Value = v
+
+    def set_inputs(self, values: dict) -> list[dict]:
+        """입력 셀에 쓰고 다시 읽어 확인한 뒤 저장. 바뀐 항목 목록을 돌려준다."""
+        ws = self.ws()
+        before = {k: ws.Range(INPUT_CELLS[k]).Value for k in values}
+        self.write_inputs(values)
+        self.calculate()
+        changed = []
+        for k, v in values.items():
+            got = ws.Range(INPUT_CELLS[k]).Value
+            if not _cell_eq(got, v):
+                raise ExcelError(f"{SHEET}!{INPUT_CELLS[k]} 쓰기 확인 실패", {"key": k, "want": v, "got": got})
+            if not _cell_eq(before[k], v):
+                changed.append({"key": k, "cell": INPUT_CELLS[k], "before": before[k], "after": v})
+        self.save()
+        return changed
 
     def set_stage(self, stage: int) -> None:
         ws = self.ws()
