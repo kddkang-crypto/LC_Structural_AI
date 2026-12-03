@@ -7,8 +7,8 @@
 
 조작 순서는 기존 프로그램(C:\\midas_auto\\Pushover_Seismic_Loads.py 의 send_spectrum_txt_to_midas)과 같다:
   MIDAS 창 활성화 → Ctrl+F12 → Tab×12 → Ctrl+V → Alt+R, Enter → [Run] 클릭 → [Close] 클릭
-버튼 이미지(run.png, Close.png)는 기존 프로그램의 png 폴더에서 복사해 gui_png\\ 에 둔다 (원본은 수정하지 않음).
-화면 배율·테마가 바뀌어 버튼을 못 찾으면 이 두 파일을 다시 캡처해 바꾼다.
+버튼 이미지(gui_png\\): run.png·Close.png 는 기존 프로그램 png 폴더에서 복사(원본은 수정하지 않음),
+Close_shell.png 는 실제 Command Shell 화면에서 캡처. 화면 배율·테마가 바뀌어 버튼을 못 찾으면 다시 캡처해 바꾼다.
 
 registry 에 'GUI MGT_COMMAND_SHELL' (kind=write) 로 등록해 쓰기 엔드포인트와 같은 규칙으로 막는다:
 verified 가 되기 전에는 --verify-endpoints(검증 실행)에서만 쓴다. 결과 확인은 호출한 쪽(mgt_io)이 MGT 내보내기로 한다.
@@ -75,6 +75,39 @@ def _click_image(pyautogui, name: str, timeout: float, confidence: float = 0.8) 
     return False
 
 
+SHELL_TITLE = "MGT Command Shell"
+# Close_shell.png: 2026-12-03 실제 Command Shell 화면(run 20261203-155120 gui_fail.png)에서 잘라 만든 이미지.
+# Close.png: 기존 프로그램 이미지 (현재 화면과 맞지 않음, 예비)
+CLOSE_IMAGES = ("Close_shell.png", "Close.png")
+
+
+def _shell_windows(gw) -> list:
+    return [w for w in gw.getWindowsWithTitle(SHELL_TITLE) if (w.title or "").strip() == SHELL_TITLE]
+
+
+def _close_shell(gw, pyautogui, timeout: float) -> str | None:
+    """Command Shell 창을 닫는다. 창 제목으로 찾아 닫기(WM_CLOSE)를 먼저 쓰고, 안 되면 Close 버튼 이미지.
+
+    2026-12-03 실측(run 20261203-155120): 기존 프로그램의 Close.png 가 현재 화면의 Close 버튼과 맞지 않아 실패.
+    명령 자체는 실행됨 ("Execute MGTX command - 0 error(s), 0 warning(s)").
+    """
+    if _shell_windows(gw):  # 최상위 창으로 보일 때만 창 닫기 (MIDAS 안에 붙은 창이면 목록에 없다)
+        end = time.time() + timeout
+        while time.time() < end:
+            wins = _shell_windows(gw)
+            if not wins:
+                return "window_close"
+            try:
+                wins[0].close()
+            except Exception:
+                pass
+            time.sleep(0.5)
+    for img in CLOSE_IMAGES:
+        if _click_image(pyautogui, img, 3.0):
+            return f"image {img}"
+    return None
+
+
 def run_command_shell(text: str, shot_dir: Path, timeout: float = 20.0) -> dict:
     """MGT 텍스트를 MIDAS GEN NX 의 MGT Command Shell 로 실행한다. 실패하면 스크린샷을 남기고 GuiAutomationError."""
     try:
@@ -117,9 +150,11 @@ def run_command_shell(text: str, shot_dir: Path, timeout: float = 20.0) -> dict:
         if not _click_image(pyautogui, "run.png", timeout):
             fail("MGT Command Shell 의 Run 버튼을 찾지 못했습니다.")
         steps.append("Run")
-        if not _click_image(pyautogui, "Close.png", timeout):
-            fail("MGT Command Shell 의 Close 버튼을 찾지 못했습니다.")
-        steps.append("Close")
+        time.sleep(1.0)
+        how = _close_shell(gw, pyautogui, 10.0)
+        if how is None:
+            fail("MGT Command Shell 창을 닫지 못했습니다 (명령은 실행됐을 수 있음 — 재확인 결과를 보세요).")
+        steps.append(f"Close ({how})")
     except pyautogui.FailSafeException:
         raise GuiAutomationError("사용자가 마우스를 화면 모서리로 옮겨 자동조작을 중단했습니다.", {"steps": steps})
     time.sleep(1.0)

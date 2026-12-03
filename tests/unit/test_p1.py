@@ -728,7 +728,8 @@ class ModelWriteTests(unittest.TestCase):
         from lcs.midas import gui_shell
         self.assertEqual(gui_shell.build_text([("A", ["1", "2"]), ("B", [])]), "*A\r\n1\r\n2\r\n\r\n*B\r\n")
         self.assertTrue((gui_shell.IMAGE_DIR / "run.png").exists())
-        self.assertTrue((gui_shell.IMAGE_DIR / "Close.png").exists())
+        for img in gui_shell.CLOSE_IMAGES:
+            self.assertTrue((gui_shell.IMAGE_DIR / img).exists(), img)
 
     def test_candidate_write_blocked_without_verify_flag(self):
         # PUT /db/SPFC 는 아직 후보(candidate) → --verify-endpoints 없이는 막혀야 함

@@ -103,6 +103,10 @@ run: 20261202-170751_midas_probe · 모델: 00_Pushover_Seismic_Loads.xlsm 대�
 - 구현: `lcs/midas/gui_shell.py` (기존 프로그램과 같은 조작 순서), registry `GUI MGT_COMMAND_SHELL` = candidate.
   보내는 텍스트: 현재 *UNIT + 유효강성 블록, CRLF. 적용 전후 MGT 내보내기로 대상 블록 일치·나머지 블록 불변 확인
 - 검증 실행: `p3_apply_effstiff.bat` → 결과 run_id·GEN NX 버전을 여기 기록한 뒤 verified 로 바꾼다
+- 1차 검증 실행 run 20261203-155120 (GEN NX 2026, 유효강성 블록을 지운 모델): **입력 자체는 성공** — 메시지창 "Execute MGTX command -
+  0 error(s), 0 warning(s)", 재내보내기에서 블록 [DL 1, LL 0.25] 생성, 다른 블록 변화 없음(블록 61→62), 모델 지문 같음.
+  **Close 단계 실패**: 기존 프로그램 Close.png 가 현재 Close 버튼과 맞지 않음, Command Shell 창이 최상위 창 목록에 없음(제목으로 닫기 불가)
+  → 실제 화면에서 Close_shell.png 캡처해 우선 사용. Close 까지 통과하는 실행 1회 후 verified
 
 ## API 변경이 해석 뒤 사라짐 (2026-12-03) — 원인: 실행 중 MIDAS 에서 다른 파일을 엶 (사용자 확인, API 문제 아님)
 
