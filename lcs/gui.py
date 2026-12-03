@@ -199,6 +199,9 @@ class App:
                     self._ui_queue.put(lambda a=a: self.write("\n> python -m lcs " + " ".join(a)))
                     try:
                         env, code = cli.run(a)
+                    except Exception as e:  # cli.run 은 대부분 잡지만, 혹시 새는 오류
+                        self._ui_queue.put(lambda e=e: _report_crash(e))
+                        break
                     except SystemExit:
                         env, code = {"status": "failed", "step": " ".join(a),
                                      "error": {"code": "BAD_ARGS", "message": "명령 인자 오류"}}, 1
@@ -281,13 +284,33 @@ class App:
             os.startfile(target)
 
 
+def _report_crash(exc: BaseException) -> None:
+    """콘솔 없이(pythonw) 실행하므로 예상 못 한 오류는 runs/gui_error.log 와 메시지 창으로 알린다."""
+    import traceback
+    text = "".join(traceback.format_exception(exc))
+    try:
+        os.makedirs("runs", exist_ok=True)
+        with open(os.path.join("runs", "gui_error.log"), "a", encoding="utf-8") as f:
+            f.write(text + "\n")
+    except OSError:
+        pass
+    try:
+        messagebox.showerror("GUI 오류", f"{exc}\n\n자세한 내용: " + os.path.join("runs", "gui_error.log"))
+    except tk.TclError:
+        pass
+
+
 def main():
     from lcs.core.config import PROJECT_ROOT
     os.chdir(PROJECT_ROOT)
-    root = tk.Tk()
-    app = App(root)
-    app.load_inputs()
-    root.mainloop()
+    try:
+        root = tk.Tk()
+        root.report_callback_exception = lambda et, ev, tb: _report_crash(ev)
+        app = App(root)
+        app.load_inputs()
+        root.mainloop()
+    except Exception as e:
+        _report_crash(e)
 
 
 if __name__ == "__main__":
