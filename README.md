@@ -90,8 +90,6 @@ runs\              실행 기록 (git 제외)
 
 | 파일 | 용도 |
 | --- | --- |
-| `git_setup.bat` | 처음 한 번: 저장소 만들기 + 첫 기록 |
-| `git_connect_github.bat` | 처음 한 번: GitHub 비공개 저장소 연결 + 업로드 |
 | `git_save.bat` | 바뀐 내용을 기록하고 GitHub 에 올리기 (메시지 한 줄 입력) |
 
 `runs\`, `config\settings.json`, PDF, MIDAS 모델 파일은 기록하지 않는다 (.gitignore).
