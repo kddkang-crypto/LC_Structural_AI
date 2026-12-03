@@ -108,9 +108,10 @@ def execute(client: MidasClient, plan: dict, timeout_sec: float = 1800.0,
     while True:
         checks += 1
         try:
-            client.request("POST", "/post/TABLE", {"Argument": {
-                "TABLE_NAME": "AnalysisDoneCheck", "TABLE_TYPE": check_table,
-                "UNIT": {"FORCE": "KN", "DIST": "MM"}}})
+            arg = {"TABLE_NAME": "AnalysisDoneCheck", "TABLE_TYPE": check_table, "UNIT": {"FORCE": "KN", "DIST": "MM"}}
+            if check_table == "EIGENVALUEMODE":
+                arg["NODE_ELEMS"] = {"KEYS": [1]}  # 고유벡터 행은 확인에 필요 없음 (results.get_modal_raw 와 같은 방식)
+            client.request("POST", "/post/TABLE", {"Argument": arg})
             done = True
             break
         except MidasNoAnalysisResult:

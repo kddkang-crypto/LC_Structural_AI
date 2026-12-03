@@ -154,10 +154,12 @@ class _Runner:
             self.confirm("계획에 없던 모델 변경이 생겼습니다. 계속할까요?", {"side_effects": unknown})
         return r
 
-    def analyze(self, label: str) -> dict:
+    def analyze(self, label: str, check_table: str = "EIGENVALUEMODE") -> dict:
+        """해석 완료 확인 표: 1차·Eigen 재시도는 고유치 표 (스펙트럼 하중케이스가 아직 없을 수 있어
+        층전단력 표를 기다리면 시간 초과까지 멈춘다), 2차는 층전단력(RS) 표."""
         sl = self.step(f"{label}_analyze")
         p = analysis.make_plan(self.c, sl)
-        r = analysis.execute(self.c, p, self.timeout, check_table="STORY_SHEAR_FOR_RS")
+        r = analysis.execute(self.c, p, self.timeout, check_table=check_table)
         self.steps.append({"step": f"{label} 해석", "sec": r.get("total_sec"), "dir": str(sl.dir)})
         return r
 
@@ -210,7 +212,7 @@ class _Runner:
         (sl.dir / "Spectrum.txt").write_text(t2, encoding="utf-8")
         conv2 = mgt.convert(t2)
         self.apply({"SPLC": conv2["SPLC"]}, "2차")
-        self.analyze("2차")
+        self.analyze("2차", check_table="STORY_SHEAR_FOR_RS")
         m2 = self.modal("2차")
 
         sl = self.step("2차_story_shear")
