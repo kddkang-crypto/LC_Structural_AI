@@ -268,7 +268,7 @@ def _cmd_seismic_run(args, step):
         plan = srun.load_plan(s.runs_dir, args.approve)
         return _run_with_client(step, lambda c, log: srun.execute(c, log, plan, lambda q, d: False, timeout), pass_log=True)
 
-    env, code = _run_with_client(step + " plan", lambda c, log: {"plan": srun.make_plan(c, log, str(wbp))}, pass_log=True)
+    env, code = _run_with_client(step + " plan", lambda c, log: {"plan": srun.make_plan(c, log, str(wbp), args.eigen)}, pass_log=True)
     if code != EXIT_OK:
         return env, code
     plan = env["data"]["plan"]
@@ -438,6 +438,7 @@ def main(argv=None) -> int:
     ps_sub.add_parser("check", help="해석 결과 점검: 질량참여율·층전단력·고차모드 판정, results.json 생성 (조회 전용)")
     pr2 = ps_sub.add_parser("run", help="지진하중 전체 흐름 (엑셀 → 1차 적용·해석 → 질량 확인 → 2차 적용·해석 → 고차모드). 승인 1회 + 필요 시 질문")
     pr2.add_argument("--workbook", default=str(Path("work") / "00 Pushover_Seismic_Loads.xlsm"))
+    pr2.add_argument("--eigen", type=int, metavar="N", help="계획 전에 엑셀 Eigen(F1)을 N 으로 바꿔 저장 (기본: 엑셀 값 그대로)")
     gr2 = pr2.add_mutually_exclusive_group()
     gr2.add_argument("--approve", metavar="PLAN_ID", help="승인된 계획으로 실행 (질문이 생기면 멈춤)")
     gr2.add_argument("--interactive", action="store_true", help="콘솔에서 계획 승인과 중간 질문에 Y/N 으로 답하며 실행")

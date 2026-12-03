@@ -33,7 +33,9 @@ MIDAS GEN NX 의 구조 설계 업무를 AI 가 수행하고 결과를 사용자
    결과(`all_verified`, `side_effects`, `shell_result.json`, 실패 시 `gui_fail.png`)를 `docs/api_verification.md` 에 기록한 뒤
    `GUI MGT_COMMAND_SHELL` 을 verified 로 바꾼다. 버튼을 못 찾으면 `lcs/midas/gui_png/` 이미지를 현재 화면에서 다시 캡처
 1. **`p5_seismic_run.bat` 실제 실행** — `work\00 Pushover_Seismic_Loads.xlsm` 지진하중 시트의 입력값을 읽는다.
-   Eigen(F1)은 15 로 실행하기로 함(2026-12-03 사용자 결정) → 모델 Eigen 이 12 → 15 로 바뀐다.
+   Eigen 은 12 유지(2026-12-03 사용자 결정): `seismic run --eigen 12` 가 엑셀 F1 을 12 로 맞춘다.
+   15 로 실행한 run 20261203-153747 은 해석 뒤 EIGV 가 12 로 돌아가 2차에서 멈춤 (api_verification.md "API 변경이 해석 뒤 사라짐").
+   Eigen 재시도(50…500)도 같은 문제를 겪을 수 있으므로 원인 확인(저장 후 해석) 전까지는 재시도 결과를 믿지 않는다.
    실행 결과 폴더 `runs\<시각>_seismic_run\` 의 `run_summary.json`, 단계별 하위 폴더(`01_1차_apply` …)를 검토.
 2. 기존 프로그램(12/2 실행본, `tests/fixtures/baseline_20261202_excel.json`)과 같은 입력으로 비교 → L4 동등성 기록.
 3. 미정 협의 항목(decisions.md 하단) 정리, P6.

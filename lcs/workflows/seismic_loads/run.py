@@ -58,9 +58,16 @@ def _g3_check(client: MidasClient, criteria: str) -> list[dict]:
     return out
 
 
-def make_plan(client: MidasClient, log: RunLog, workbook: str) -> dict:
+def make_plan(client: MidasClient, log: RunLog, workbook: str, eigen: int | None = None) -> dict:
     st = connection.status(client)
     wb = SeismicWorkbook(workbook)
+    eigen_note = None
+    if eigen is not None:
+        before = wb.read_inputs().get("eigen")
+        if before != eigen:
+            wb.write_inputs({"eigen": eigen})
+            wb.save()
+            eigen_note = {"code": "EIGEN_SET", "message": f"엑셀 Eigen(F1) {before} → {eigen} (--eigen)"}
     inputs = wb.read_inputs()
     txt = wb.run_spectrum(1)
     (log.dir / "Spectrum_stage1.txt").write_text(txt, encoding="utf-8")
@@ -69,6 +76,8 @@ def make_plan(client: MidasClient, log: RunLog, workbook: str) -> dict:
     current = model_write._read_current(client)
     ops = model_write.build_ops(current, desired)
     warnings = list(conv["warnings"]) + _g3_check(client, str(inputs.get("phi_criteria") or ""))
+    if eigen_note:
+        warnings.insert(0, eigen_note)
     try:
         from lcs.midas.services import mgt_io
         from lcs.workflows.seismic_loads import mass_source
