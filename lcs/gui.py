@@ -34,6 +34,39 @@ CLI_FLAG = {"design_spectrum": "--design-spectrum", "zone": "--zone", "ie": "--i
 BIG_KEYS = {"ops", "backup", "before", "raw", "mass_table"}
 
 
+TITLES = {"midas status": "접속 확인", "midas apply-g3": "기본값 입력", "midas apply-effstiff": "유효강성 하중케이스 입력",
+          "seismic run": "지진하중 전체 실행", "seismic check": "결과 점검", "excel set-input": "입력 저장"}
+
+
+def result_message(env: dict) -> str | None:
+    """작업이 끝났을 때 창으로 알릴 내용. 엑셀 읽기처럼 알릴 필요 없는 것은 None."""
+    step, status, data = env.get("step", ""), env.get("status"), env.get("data") or {}
+    plan = data.get("plan") or {}
+    if status == "cancelled":
+        return "취소했습니다. 모델은 바뀌지 않았습니다."
+    if step in ("midas apply-g3", "midas apply-effstiff") and plan.get("no_change"):
+        msg = "바꿀 항목이 없습니다. 모델에 이미 규칙대로 들어 있어 입력하지 않았습니다."
+        if plan.get("current_lines"):
+            msg += "\n\n현재 값:\n" + "\n".join(plan["current_lines"])
+        return msg
+    if step in ("midas apply-g3", "midas apply-effstiff") and status == "ok":
+        if data.get("all_verified") is False:
+            return f"적용했지만 다시 읽은 값이 계획과 다릅니다. 결과 폴더를 확인하세요.\n\n기록: {env.get('run_dir')}"
+        return f"적용했습니다. 다시 읽어 확인까지 통과했습니다.\n\n기록: {env.get('run_dir')}"
+    if step == "seismic run" and status == "ok":
+        same = data.get("excel_equals_python")
+        return (f"완료. 평가절차: {data.get('procedure')}\n"
+                f"엑셀 판정 = Python 판정: {'일치' if same else '불일치 — 확인 필요'}\n\n기록: {env.get('run_dir')}")
+    if step == "midas status" and status == "ok":
+        return "MIDAS 에 연결되었습니다."
+    if step == "excel set-input" and status == "ok":
+        ch = data.get("changed") or []
+        if not ch:
+            return None  # 전체 실행 앞단계에서도 불리므로 바뀐 게 없으면 조용히
+        return "바뀐 입력값:\n" + "\n".join(f"{c['cell']} {c['key']}: {c['before']} → {c['after']}" for c in ch)
+    return None
+
+
 def _fmt_num(v) -> str:
     if isinstance(v, float) and v.is_integer():
         return str(int(v))
@@ -107,7 +140,7 @@ class App:
         acts = ttk.LabelFrame(main, text="MIDAS 작업 (모델 변경은 계획을 보여준 뒤 [승인] 해야 적용)", padding=8)
         acts.grid(row=1, column=0, sticky="ew", pady=8)
         self._btn(acts, "1. 접속 확인", lambda: self.start(["midas", "status"]))
-        self._btn(acts, "2. G3 기본값 입력", self.apply_g3)
+        self._btn(acts, "2. 기본값 입력", self.apply_g3)
         self._btn(acts, "3. 유효강성 하중케이스 입력", self.apply_effstiff)
         self._btn(acts, "4. 지진하중 전체 실행", self.seismic_run)
         self._btn(acts, "결과 점검", lambda: self.start(["seismic", "check"]))
@@ -119,6 +152,9 @@ class App:
         main.columnconfigure(0, weight=1)
         self.status = tk.StringVar(value="준비")
         ttk.Label(main, textvariable=self.status).grid(row=3, column=0, sticky="w")
+        ttk.Label(main, foreground="#555",
+                  text="기본값 = 패널존(0.5, 2) · 하중→질량 · RC 설계기준(KDS 41 20:2022) · 강도감소계수 φ.   "
+                       "유효강성 하중케이스 = 1.0D + 0.25L (+0.2S)").grid(row=4, column=0, sticky="w")
 
     def _btn(self, parent, text, cmd, track=True):
         b = ttk.Button(parent, text=text, command=cmd)
@@ -223,6 +259,10 @@ class App:
         if env.get("status") == "failed":
             err = env.get("error") or {}
             messagebox.showerror("실패", f"{err.get('code')}: {err.get('message')}\n\n기록: {env.get('run_dir')}")
+        else:
+            msg = result_message(env)
+            if msg:
+                messagebox.showinfo(TITLES.get(env.get("step", ""), env.get("step", "")), msg)
 
     def _set_busy(self, busy: bool):
         self.busy = busy

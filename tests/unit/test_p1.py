@@ -1143,6 +1143,14 @@ class P6Tests(unittest.TestCase):
         self.assertIn("경고 W1: 경고문", s)
         self.assertNotIn("큰 내용", s)
         self.assertEqual(gui._fmt_num(12.0), "12")
+        nc = {"status": "ok", "step": "midas apply-effstiff",
+              "data": {"plan": {"no_change": True, "current_lines": ["DL, 1", "LL, 0.25"]}}}
+        self.assertIn("바꿀 항목이 없습니다", gui.result_message(nc))
+        self.assertIn("LL, 0.25", gui.result_message(nc))
+        self.assertIn("취소", gui.result_message({"status": "cancelled", "step": "midas apply-g3", "data": {}}))
+        self.assertIn("비선형정적절차", gui.result_message({"status": "ok", "step": "seismic run",
+                                                         "data": {"procedure": "비선형정적절차", "excel_equals_python": True}}))
+        self.assertIsNone(gui.result_message({"status": "ok", "step": "excel check", "data": {}}))
         try:
             import tkinter as tk
             root = tk.Tk()
