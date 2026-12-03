@@ -228,6 +228,69 @@ def _cmd_effstiff(args, step):
     return _run_with_client(step, lambda c, log: mgt_io.execute_block(c, log, plan, verifying), pass_log=True)
 
 
+def _run_local(step: str, fn):
+    """MIDAS 접속 없이 실행하는 명령(엑셀 등)의 기록·출력 형식을 맞춘다."""
+    from lcs.core.config import PROJECT_ROOT
+    log = RunLog(PROJECT_ROOT / "runs", step.replace(" ", "_").replace("-", "_"))
+    try:
+        data = fn(log)
+        warnings = data.pop("warnings", []) if isinstance(data, dict) else []
+        env, code = _envelope("ok", step, data, warnings, run_id=log.run_id, run_dir=str(log.dir)), EXIT_OK
+    except LcsError as e:
+        env, code = _envelope("failed", step, error=e.to_dict(), run_id=log.run_id, run_dir=str(log.dir)), EXIT_FAIL
+    log.write_json("result.json", env)
+    return env, code
+
+
+def _cmd_excel(args, step):
+    from lcs.core.config import PROJECT_ROOT
+    from lcs.excel.workbook import SeismicWorkbook, ExcelError, SPECTRUM_TXT
+    from lcs.midas import mgt as mgt_mod
+
+    def _abs(p):
+        p = Path(p)
+        return p if p.is_absolute() else PROJECT_ROOT / p
+
+    if args.cmd == "prepare":
+        def _prep(log):
+            import shutil
+            folder = _abs(args.folder)
+            folder.mkdir(parents=True, exist_ok=True)
+            target = folder / "00 Pushover_Seismic_Loads.xlsm"
+            if target.exists():
+                return {"workbook": str(target), "copied": False, "message": "기존 파일 사용"}
+            if not Path(args.source).exists():
+                raise ExcelError(f"원본 엑셀이 없습니다: {args.source}", {"path": args.source})
+            shutil.copy2(args.source, target)
+            return {"workbook": str(target), "copied": True, "source": args.source}
+        return _run_local(step, _prep)
+
+    wbpath = _abs(args.workbook)
+    if args.cmd == "check":
+        return _run_local(step, lambda log: {"workbook": str(wbpath), "inputs": SeismicWorkbook(wbpath).read_inputs()})
+
+    if args.cmd == "spectrum":
+        def _spec(log):
+            wb = SeismicWorkbook(wbpath)
+            txt = wb.run_spectrum(args.stage)
+            (log.dir / "Spectrum.txt").write_text(txt, encoding="utf-8")
+            conv = mgt_mod.convert(txt)
+            return {"workbook": str(wbpath), "stage": args.stage, "spectrum_txt": str(SPECTRUM_TXT),
+                    "inputs": wb.read_inputs(),
+                    "blocks": {"EIGV": conv["EIGV"], "SPFC": [{"NAME": f.get("NAME"), "points": len(f.get("aFUNC", []))}
+                                                             for f in conv["SPFC"]],
+                               "SPLC": [{"NAME": c.get("NAME"),
+                                         "modes": [i + 1 for i, u in enumerate(c.get("aUSEMODE") or []) if u.get("bUSE")]}
+                                        for c in conv["SPLC"]]},
+                    "unsupported": conv["unsupported"], "warnings": conv["warnings"]}
+        return _run_local(step, _spec)
+
+    if args.cmd == "fill-results":
+        from lcs.workflows.seismic_loads import excel_sync
+        return _run_with_client(step, lambda c, log: excel_sync.fill_results(c, log, str(wbpath)), pass_log=True)
+    raise ExcelError(f"알 수 없는 명령: {args.cmd}", {})
+
+
 def _save_early_failure(step: str, env: dict) -> None:
     """run 폴더를 만들기 전에 실패한 경우(설정 오류 등)에도 기록을 남긴다."""
     if env.get("run_dir"):
@@ -293,6 +356,19 @@ def main(argv=None) -> int:
     gr.add_argument("--interactive", action="store_true")
     pr.add_argument("--verify-endpoints", action="store_true")
 
+    px = sub.add_parser("excel", help="지진하중 엑셀(Pushover_Seismic_Loads.xlsm) 연결")
+    px_sub = px.add_subparsers(dest="cmd", required=True)
+    xp = px_sub.add_parser("prepare", help="원본 엑셀을 작업 폴더로 복사 (이미 있으면 그대로 사용)")
+    xp.add_argument("--folder", default=str(Path("work")), help="작업 폴더 (기본: 프로젝트의 work)")
+    xp.add_argument("--source", default=r"C:\midas_auto\xlsx\Pushover_Seismic_Loads.xlsm")
+    for name, hlp in (("check", "엑셀을 열어 입력값·계산값(Sds, Fa, 모드 번호 등) 읽기 (엑셀 변경 없음)"),
+                      ("spectrum", "Spectrum_Function 매크로 실행 → Spectrum.txt 내용 요약 (MIDAS 변경 없음)"),
+                      ("fill-results", "MIDAS 해석 결과를 Mode_Shape·Story·Input 시트에 쓰고 고차모드_판정 실행, Python 판정과 비교")):
+        xx = px_sub.add_parser(name, help=hlp)
+        xx.add_argument("--workbook", default=str(Path("work") / "00 Pushover_Seismic_Loads.xlsm"))
+        if name == "spectrum":
+            xx.add_argument("--stage", type=int, choices=[1, 2], default=1, help="1: 스펙트럼 함수+Eigen, 2: 하중케이스+PO")
+
     ps = sub.add_parser("seismic", help="지진하중 업무")
     ps_sub = ps.add_subparsers(dest="cmd", required=True)
     ps_sub.add_parser("check", help="해석 결과 점검: 질량참여율·층전단력·고차모드 판정, results.json 생성 (조회 전용)")
@@ -301,7 +377,9 @@ def main(argv=None) -> int:
     step = f"{args.group} {args.cmd}"
 
     try:
-        if args.group == "seismic" and args.cmd == "check":
+        if args.group == "excel":
+            env, code = _cmd_excel(args, step)
+        elif args.group == "seismic" and args.cmd == "check":
             from lcs.workflows.seismic_loads.check import run_check
             env, code = _run_with_client(step, run_check, pass_log=True)
         elif args.group == "config":

@@ -1,3 +1,3 @@
 """LC_Structural_AI - 구조설계 자동화 공통 패키지."""
 
-__version__ = "0.5.1"
+__version__ = "0.6.0"

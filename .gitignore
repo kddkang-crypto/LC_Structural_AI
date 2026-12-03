@@ -8,3 +8,6 @@ __pycache__/
 *.mcb
 ~$*
 *.pdf
+
+# 엑셀 작업 사본
+work/

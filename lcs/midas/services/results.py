@@ -217,17 +217,24 @@ def parse_story_shear(resp: dict) -> dict:
     return {"units": {"force": body.get("FORCE"), "dist": body.get("DIST")}, "cases": cases, "rows": rows}
 
 
-def get_modal(client: MidasClient) -> dict:
-    resp = client.request("POST", "/post/TABLE", {"Argument": {
+def get_modal_raw(client: MidasClient) -> dict:
+    return client.request("POST", "/post/TABLE", {"Argument": {
         "TABLE_NAME": "EigenvalueMode", "TABLE_TYPE": "EIGENVALUEMODE",
         "UNIT": {"FORCE": "kN", "DIST": "mm"}, "COMPONENTS": EIGEN_COMPONENTS,
         "NODE_ELEMS": {"KEYS": [1]}}}, timeout=120)  # 고유벡터 행은 필요 없으므로 절점 1개로 줄인다
-    return parse_modal(resp)
 
 
-def get_story_shear(client: MidasClient, cases: list[str] | None = None) -> dict:
+def get_modal(client: MidasClient) -> dict:
+    return parse_modal(get_modal_raw(client))
+
+
+def get_story_shear_raw(client: MidasClient, cases: list[str] | None = None) -> dict:
     arg = {"TABLE_NAME": "StoryShearRS", "TABLE_TYPE": "STORY_SHEAR_FOR_RS",
            "UNIT": {"FORCE": "kN", "DIST": "mm"}}
     if cases:
         arg["LOAD_CASE_NAMES"] = cases
-    return parse_story_shear(client.request("POST", "/post/TABLE", {"Argument": arg}, timeout=120))
+    return client.request("POST", "/post/TABLE", {"Argument": arg}, timeout=120)
+
+
+def get_story_shear(client: MidasClient, cases: list[str] | None = None) -> dict:
+    return parse_story_shear(get_story_shear_raw(client, cases))

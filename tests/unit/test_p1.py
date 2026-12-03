@@ -801,3 +801,81 @@ def test_snow_mass_and_gravity_rules():
     # 설명에 '적설' 로 표시한 경우도 적설로 인식
     stld2 = {"1": {"NAME": "DL", "TYPE": "D"}, "2": {"NAME": "SNOW", "TYPE": "USER", "DESC": "적설 하중"}}
     assert ms.effective_stiffness_lines(stld2) == ["DL, 1", "SNOW, 0.2"]
+
+
+def test_excel_layouts_equal_legacy_paste_20261202():
+    """API 데이터로 만든 Mode_Shape·Story·Input 배치가 기존 프로그램 붙여넣기 결과와 셀 단위로 같다."""
+    import json as _json
+    from pathlib import Path as _P
+    from lcs.excel import layouts as L
+    fx = _P(__file__).resolve().parents[1] / "fixtures"
+    ld = lambda p: _json.loads((fx / p).read_text(encoding="utf-8"))
+    base = ld("excel_paste_20261202.json")
+
+    def same(a, b):
+        assert len(a) == len(b)
+        for ra, rb in zip(a, b):
+            for x, y in zip(ra, rb):
+                if isinstance(x, (int, float)) and isinstance(y, (int, float)):
+                    assert abs(x - y) <= 1e-9 * max(1, abs(y)), (ra, rb)
+                else:
+                    assert x == y, (ra, rb)
+    same(L.mode_shape_rows(ld("genx_20261202_results/POST_TABLE_EIGENVALUEMODE.json")), base["Mode_Shape_A6"])
+    same(L.story_rows(ld("genx_20261202/GET_db_STOR.json")["STOR"]), base["Story_A1"])
+    same(L.input_rows(ld("genx_20261202_results/POST_TABLE_STORY_SHEAR_FOR_RS.json")), base["Input_A1"])
+
+
+def test_excel_input_rows_reorders_blocks():
+    """표 순서가 바뀌어 와도 Input 시트는 Rx, Rx_PO, Ry, Ry_PO 순서 (매크로가 블록 위치로 읽음)."""
+    import json as _json
+    from pathlib import Path as _P
+    from lcs.excel import layouts as L
+    p = _P(__file__).resolve().parents[1] / "fixtures" / "genx_20261202_results" / "POST_TABLE_STORY_SHEAR_FOR_RS.json"
+    resp = _json.loads(p.read_text(encoding="utf-8"))
+    body = next(iter(resp.values()))
+    body["DATA"] = list(reversed(body["DATA"]))
+    rows = L.input_rows(resp)
+    assert [r[2] for r in rows[1::6]] == ["Rx(RS)", "Rx_PO(RS)", "Ry(RS)", "Ry_PO(RS)"]
+    assert [r[0] for r in rows[1:7]] == ["PHRF", "RF", "3F", "2F", "1F", "B1"]
+
+
+def test_excel_write_rows_uses_explicit_range():
+    """Resize 를 쓰지 않고 Cells 로 범위를 만들어 전체 블록을 쓴다 (pywin32 Resize 함정, 2026-12-03)."""
+    from lcs.excel import workbook as W
+
+    class Cell:
+        def __init__(self, r, c): self.Row, self.Column = r, c
+
+    class Rng:
+        def __init__(self, sheet, r1, c1, r2, c2): self.s, self.b = sheet, (r1, c1, r2, c2)
+        def ClearContents(self): pass
+        @property
+        def Row(self): return self.b[0]
+        @property
+        def Column(self): return self.b[1]
+        @property
+        def Value(self):
+            r1, c1, r2, c2 = self.b
+            return tuple(tuple(self.s.cells.get((r, c), None) for c in range(c1, c2 + 1)) for r in range(r1, r2 + 1))
+        @Value.setter
+        def Value(self, data):
+            r1, c1, _, _ = self.b
+            for i, row in enumerate(data):
+                for j, v in enumerate(row):
+                    self.s.cells[(r1 + i, c1 + j)] = v
+        def Resize(self, *a): raise AssertionError("Resize 사용 금지")
+
+    class Sheet:
+        def __init__(self): self.cells = {}
+        def Cells(self, r, c): return Cell(r, c)
+        def Range(self, a, b=None):
+            if b is not None:
+                return Rng(self, a.Row, a.Column, b.Row, b.Column)
+            col = ord(a[0]) - 64
+            return Rng(self, int(a[1:]), col, int(a[1:]), col)
+
+    sh = Sheet()
+    wb = W.SeismicWorkbook.__new__(W.SeismicWorkbook)
+    wb.ws = lambda name=None: sh
+    wb.write_rows("Mode_Shape", "A6", [[None, "Node", 1], ["x", None, 2.5]])
+    assert sh.cells[(6, 2)] == "Node" and sh.cells[(7, 1)] == "x" and sh.cells[(7, 3)] == 2.5
