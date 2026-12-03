@@ -1,0 +1,128 @@
+# 작업 인계 (2026-12-03 기준, v0.7.0)
+
+Claude Code 등에서 이 저장소를 이어서 작업할 때 **가장 먼저 읽는 문서**.
+세부 근거는 `docs/decisions.md`(공학 결정), `docs/api_verification.md`(API 실측), `CLAUDE.md`(작업 규칙).
+
+---
+
+## 1. 목표
+
+MIDAS GEN NX 의 구조 설계 업무를 AI 가 수행하고 결과를 사용자(구조기술사)와 기술적으로 논의하는 시스템.
+1단계: 기존 지진하중 프로그램(`legacy/Pushover_Seismic_Loads.py` + 엑셀 VBA)을
+**화면 자동조작·클립보드 없이 MIDAS NX API + 엑셀 COM** 으로 다시 만든다.
+엑셀 VBA 계산은 그대로 쓰고, 결과는 기존 엑셀 양식 + AI 용 JSON 으로 남긴다.
+
+## 2. 진행 상황
+
+| 단계 | 내용 | 상태 |
+| --- | --- | --- |
+| P1 | 공통 API 모듈 (접속·조회·기록·오류 분류), CLI | 완료 |
+| P2 | 해석 실행, 결과 표(질량참여율·층전단력) 조회, 고차모드 판정 — 기존 엑셀과 값 일치 | 완료 |
+| P3 | 모델 쓰기 (계획 → 승인 → 백업 → 적용 → 재조회 확인 → 복원), MGT→JSON 변환 | 완료 |
+| P3 | G3 기본값 API 입력 (패널존·질량·설계기준·φ), 질량·적설 규칙 | 완료 |
+| P3 | 유효강성 하중케이스 입력: MGT Command Shell 화면 자동조작 (`apply-effstiff`) | **코드 완료, 실제 MIDAS 검증 실행 전** |
+| P5-1 | 엑셀 연결: 시트 배치를 API 데이터로 재현, 엑셀 판정 = Python 판정 (실측 일치) | 완료 |
+| P5-2 | 전체 흐름 `seismic run` (혼합 승인) | **코드 완료, 실제 MIDAS 실행 전** ← 다음 할 일 |
+| P5-3 | 기존 프로그램 결과와 동등성(L4) 비교 | 대기 |
+| P6 | bat 메뉴 통합, GUI, Claude Code 시험 | 대기 |
+| 이후 | 푸시오버 하중(#16), 선형동적절차 적용조건(#19), C:\midas_auto 01~04 이전 | 대기 |
+
+## 3. 다음 할 일 (순서대로)
+
+0. **`p3_apply_effstiff.bat` 검증 실행** — Command Shell 화면 자동조작으로 유효강성 하중케이스 입력.
+   결과(`all_verified`, `side_effects`, `shell_result.json`, 실패 시 `gui_fail.png`)를 `docs/api_verification.md` 에 기록한 뒤
+   `GUI MGT_COMMAND_SHELL` 을 verified 로 바꾼다. 버튼을 못 찾으면 `lcs/midas/gui_png/` 이미지를 현재 화면에서 다시 캡처
+1. **`p5_seismic_run.bat` 실제 실행** — `work\00 Pushover_Seismic_Loads.xlsm` 지진하중 시트의 입력값을 읽는다.
+   Eigen(F1)은 15 로 실행하기로 함(2026-12-03 사용자 결정) → 모델 Eigen 이 12 → 15 로 바뀐다.
+   실행 결과 폴더 `runs\<시각>_seismic_run\` 의 `run_summary.json`, 단계별 하위 폴더(`01_1차_apply` …)를 검토.
+2. 기존 프로그램(12/2 실행본, `tests/fixtures/baseline_20261202_excel.json`)과 같은 입력으로 비교 → L4 동등성 기록.
+3. 미정 협의 항목(decisions.md 하단) 정리, P6.
+
+## 4. 사용법 (PC: C:\LC_Structural_AI)
+
+사용자는 bat 파일을 더블클릭해 실행하고, 끝나면 "실행했어"라고 알려준다. 결과는 `runs\` 에 남는다.
+
+| bat | 하는 일 | 모델 변경 |
+| --- | --- | --- |
+| p1_check.bat | 설정·접속 확인 | 없음 |
+| p3_g3_probe.bat | G3 관련 현재값 조회 | 없음 |
+| p3_apply_g3.bat | G3 기본값 입력 (φ 기준·적설 Pf 입력) | 승인 후 |
+| p3_check_effstiff.bat | 유효강성 하중케이스가 규칙대로인지 확인 (MGT 내보내기 비교) | 없음 |
+| p3_apply_effstiff.bat | 유효강성 하중케이스 입력 (MGT Command Shell 화면 자동조작, 검증 실행) | 승인 후 |
+| p3_export_mgt.bat | 모델을 MGT 로 내보내기 | 없음 |
+| p3_apply_mgt.bat / p3_restore_last.bat | MGT(Spectrum.txt) 적용 / 마지막 적용 되돌리기 | 승인 후 |
+| p5_excel_test.bat / p5_excel_fill.bat | 엑셀 연결 시험 / 해석 결과를 엑셀에 쓰고 판정 비교 | 해석만 (승인 후) |
+| **p5_seismic_run.bat** | **지진하중 전체 실행** | 승인 1회 + 필요 시 질문 |
+| git_save.bat | Git 저장 + GitHub 올리기 | — |
+
+CLI 전체: `python -m lcs --help`. 명령마다 JSON 한 개를 출력한다:
+`{status: ok|failed|needs_approval|cancelled, step, run_id, run_dir, version, data, warnings, error}`,
+종료 코드 0 성공 / 1 실패 / 2 승인 필요.
+
+## 5. 코드 구조
+
+```
+lcs/
+  cli.py                      명령 정의·출력 형식 (python -m lcs ...)
+  core/config.py, runlog.py   설정(키는 환경변수), 실행 기록 (runs/<시각>_<명령>/, 단계별 StepLog)
+  midas/
+    client.py                 HTTP 클라이언트. 모든 호출을 registry 로 검사하고 api_log 에 기록
+    registry.py               config/endpoints.json — 엔드포인트별 kind(read/write/analysis)·status(candidate/verified/rejected)
+    errors.py                 오류 코드 (MIDAS_NOT_CONNECTED, MIDAS_NO_ANALYSIS_RESULT, ENDPOINT_BLOCKED …)
+    mgt.py                    MGT 텍스트 → JSON (EIGV, SPFC, SPLC)
+    services/
+      connection.py           status(단위·층·모델 지문), probe
+      analysis.py             해석 계획·실행 (/doc/ANAL, 결과 생길 때까지 확인)
+      results.py              /post/TABLE: 질량참여율(EIGENVALUEMODE SUB_TABLES), 층전단력(STORY_SHEAR_FOR_RS)
+      model_write.py          모델 쓰기: 계획(현재→변경) · 백업 · 적용 · 재조회 · 계획 밖 변경(side_effects) · 복원
+      mgt_io.py               MGT 내보내기(/doc/EXPORTMXT) · 블록 비교 · 블록 쓰기(Command Shell). 가져오기(IMPORTMXT)는 사용 금지
+    gui_shell.py              MGT Command Shell 화면 자동조작 (Ctrl+F12 → 붙여넣기 → Run/Close 이미지 클릭), gui_png\ 버튼 이미지
+  excel/
+    layouts.py                MIDAS 표 → 기존 엑셀 붙여넣기 배치 (Mode_Shape·Story·Input), 셀 단위 일치 검증됨
+    workbook.py               엑셀 COM (입력 셀, G3~G7 단계 플래그, 매크로 실행, 쓰기 후 재확인)
+  workflows/seismic_loads/
+    judge.py                  공학 판정: 질량참여율 90%, Eigen 재시도 50~500, 고차모드 1.30
+    mass_source.py            질량·유효강성 하중케이스 규칙 (창고·영구설비·적설)
+    g3.py                     G3 기본값 → API 레코드 (패널존, LTOM, DCON, SRDF φ)
+    excel_sync.py             결과를 엑셀에 쓰고 엑셀 판정 vs Python 판정 비교
+    check.py                  해석 결과 점검 → results.json (AI 용)
+    run.py                    전체 흐름 (계획 → 1차 → 질량/Eigen 재시도 → 2차 → 고차모드)
+tests/unit/test_p1.py         61개. 가짜 MIDAS 서버 + 실측 응답(fixtures)으로 MIDAS 없이 실행: python -m pytest -q tests
+tests/fixtures/               실측 응답·기존 엑셀 결과 (검증 기준)
+```
+
+## 6. 확정된 공학 규칙 (요약, 원문은 decisions.md)
+
+- 질량참여율: X·Y·비틀림 모두 누적 90% 이상. 미달 시 Eigen 50→100→…→500, 500 으로도 미달이면 중단 (#1, #2)
+- 고차모드: 층별 (90% 모드 층전단력 ÷ 1차 모드 층전단력) **> 1.30** 이면 고차모드, 정확히 1.30 은 저차 (#6, #6-1)
+- PO 케이스: 방향별 질량참여 최대 모드 1개 (#5). Fv 80% 는 S4 지반만 (#3)
+- 평가절차: ① 고차모드 없음 → 비선형정적 ② 고차모드 + 선형동적 가능 → 선형동적만 ③ 둘 다 불가 → 비선형정적(다축가진 미반영) + 선형동적(m×1.33) (#19, 미구현)
+- 질량: 고정하중 ×1.0, 설명 "창고" ×0.25, "영구설비" ×1.0, 적설은 Pf > 1.5 kN/m² 일 때만 ×0.2, 그 외 제외 (#20, #22)
+- 유효강성 검토용 중력하중: 고정하중 전부 ×1.0 + 활하중 전부 ×0.25 + 적설 전부 ×0.2 (#21, #22)
+- φ: 설계기준(0.85,0.7,0.65,0.75) / 진단기준(1,0.85,0.8,0.8) / 내진기준(1,1,1,1) — 엑셀 C7 선택
+- 전체 실행 승인: 1회 승인, Eigen 재시도·계획 밖 변경·엑셀≠Python·모델 변경 시 멈추고 질문 (#23)
+
+## 7. MIDAS API 실측에서 알게 된 것 (중요)
+
+- MIDAS 가 꺼져 있거나 API Settings 가 Disconnected 이면 404 `client does not exist` (둘을 구분할 수 없음)
+- `/doc/ANAL` 은 해석이 끝난 뒤 응답 (동기). 결과 없으면 표 조회가 "no analysis result"
+- 질량참여율은 EIGENVALUEMODE 응답의 `SUB_TABLES` 안에 있다
+- **EIGV iFREQ 를 늘리면 MIDAS 가 모든 SPLC 의 aUSEMODE 에 새 모드를 bUSE=True 로 자동 추가** → PO 케이스가 조용히 바뀜.
+  적용 후 계획 밖 변경을 side_effects 로 보고하고, 흐름에서는 2차에서 SPLC 를 다시 쓴다
+- **`/doc/IMPORTMXT`(MGT 가져오기) 사용 금지**: 블록 하나만 가져와도 세션이 끊기고 Masonry Infill Strut 할당 삭제 오류.
+  MGT Command Shell 과 다르게 동작. registry 에 rejected 로 막아 둠. 공식 매뉴얼(2026-12-03 확인)에 Command Shell 전용 엔드포인트는 없음
+  → 유효강성 하중케이스는 MGT Command Shell 화면 자동조작(`apply-effstiff`, registry `GUI MGT_COMMAND_SHELL` candidate)으로 입력.
+  보내는 텍스트는 Spectrum.txt 형식(현재 *UNIT + 블록, CRLF). 적용 전후 MGT 내보내기로 대상 블록·나머지 블록을 비교
+- `/doc/EXPORTMXT` 는 안전 (0.2초, cp949). JSON API 가 없는 설정을 읽는 데 쓴다
+- 응답 키가 경로와 다른 것: SRDF → `SRDFRC`, DCO → `DCORC`, /DESIGN/RC/DRC → `DCON`
+- pywin32 에서 `Range.Resize(n, m)` 는 한 칸에만 써진다 → 시작·끝 셀로 범위를 만든다 (workbook.write_rows)
+
+## 8. 지켜야 할 것
+
+- MAPI-Key 는 환경변수 `MIDAS_MAPI_KEY` 로만. 파일·로그·커밋·채팅에 남기지 않는다
+- 모델 변경은 계획을 보여주고 **사용자 승인 후에만**. 에이전트는 `--interactive` 를 쓰지 않고 `--approve` 를 승인 받은 뒤 실행
+- `legacy/`, `C:\midas_auto` 는 수정하지 않는다 (비교 기준)
+- 공학 기준 변경은 사용자와 협의 → `docs/decisions.md` 기록
+- 쓰기 API 를 verified 로 바꾸려면 `docs/api_verification.md` 에 run_id·날짜 근거를 먼저 기록
+- `config/settings.json`, `runs/`, `work/`, PDF 원문은 git 제외
+- 저장: `git_save.bat` (main 브랜치, GitHub kddkang-crypto/LC_Structural_AI 비공개)

@@ -1,5 +1,7 @@
 # LC_Structural_AI
 
+> 진행 상황·다음 할 일·코드 구조는 [docs/HANDOFF.md](docs/HANDOFF.md) 참고.
+
 구조설계 업무 자동화 시스템. 현재 단계는 **P1: MIDAS GEN NX API 통신 기반 (조회 전용)** 이다.
 이 단계의 명령은 모델을 바꾸지 않는다.
 

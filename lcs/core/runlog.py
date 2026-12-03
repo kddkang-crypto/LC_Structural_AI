@@ -51,3 +51,13 @@ class RunLog:
         p = self.dir / filename
         p.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
         return p
+
+
+class StepLog(RunLog):
+    """한 명령 안의 단계별 기록: runs/<run>/<NN>_<단계>/ (API 기록·응답·계획·백업을 단계마다 따로 둔다)."""
+
+    def __init__(self, parent: RunLog, seq: int, name: str):
+        self.dir = parent.dir / f"{seq:02d}_{name}"
+        self.dir.mkdir(parents=True, exist_ok=True)
+        self.run_id = f"{parent.run_id}/{self.dir.name}"
+        self._seq = 0

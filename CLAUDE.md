@@ -2,6 +2,9 @@
 
 이 저장소에서 작업하는 Claude 는 아래 규칙을 따른다.
 
+**작업을 시작하기 전에 `docs/HANDOFF.md` 를 먼저 읽는다** — 진행 상황, 다음 할 일, 코드 구조, 확정된 공학 규칙,
+MIDAS API 실측 주의사항이 정리되어 있다. 사용자와의 대화는 한국어로 한다.
+
 ## 실행
 
 - MIDAS 와의 모든 통신은 `python -m lcs ...` 명령 또는 `lcs.midas` 모듈을 통해서만 한다.
@@ -31,6 +34,18 @@
   `--approve <plan_id>` 를 실행한다.
 - `--verify-endpoints` 는 아직 검증되지 않은 쓰기 API 를 처음 검증할 때만 쓴다. 쓸 때는 사용자에게 "검증 실행"임을 알린다.
 - 적용 결과의 all_verified 가 false 이면 즉시 사용자에게 알리고, 필요하면 restore 계획을 제안한다.
+
+## G3 · 전체 실행 (P3 후반 ~ P5)
+
+- `midas apply-g3`, `seismic run` 도 계획만 만들고 종료 코드 2 를 돌려준다. 계획을 요약해 보여주고 채팅 승인 후 `--approve`.
+- `seismic run --approve` 는 중간 질문(Eigen 재시도 등)이 생기면 RUN_STOPPED 로 멈춘다. 질문 내용을 사용자에게 전하고 판단을 받는다.
+- `/doc/IMPORTMXT` 는 rejected (세션 끊김·Masonry Strut 할당 삭제 실측). 우회하지 않는다.
+- 유효강성 검토용 하중케이스는 `midas apply-effstiff`(기본 `--via shell` = MGT Command Shell 화면 자동조작)로 입력한다.
+  화면 자동조작도 registry 의 `GUI MGT_COMMAND_SHELL`(kind=write) 규칙을 따른다: 계획 → 채팅 승인 → `--approve`.
+  verified 전에는 `--verify-endpoints` 가 필요하며 "검증 실행"임을 알린다. 실행 중에는 사용자가 마우스·키보드를 쓰지 않아야 하므로
+  에이전트가 실행할 때도 사용자에게 먼저 알린다. 결과는 `midas check-effstiff` 로도 확인할 수 있다.
+- 엑셀 작업은 `work\00 Pushover_Seismic_Loads.xlsm` 사본으로만 한다. 원본(`C:\midas_auto\xlsx`)은 건드리지 않는다.
+- 변경 후 `python -m pytest -q tests` 가 모두 통과해야 한다.
 
 ## 보안
 

@@ -100,13 +100,21 @@ def _hash_others(blocks: dict, skip: str) -> dict:
             for k, v in blocks.items() if k != skip}
 
 
-def make_block_plan(client: MidasClient, log: RunLog, desired_lines: list[str], source: dict, notes: list) -> dict:
+METHODS = {
+    "shell": "MGT Command Shell 화면 자동조작 (lcs/midas/gui_shell.py). 실행 중 마우스·키보드를 건드리지 마세요",
+    "import": "/doc/IMPORTMXT (rejected — 세션 끊김 실측, 사용 금지)",
+}
+
+
+def make_block_plan(client: MidasClient, log: RunLog, desired_lines: list[str], source: dict, notes: list,
+                    method: str = "shell") -> dict:
     st = connection.status(client)
     blocks, _ = _export_blocks(client, log, "before_plan.mgt")
     cur = blocks.get(EFF_BLOCK)
     changed = _rows(cur) != _rows(desired_lines)
     plan = {
         "plan_id": log.run_id, "action": "mgt_block", "block": EFF_BLOCK,
+        "method": method, "method_note": METHODS.get(method, method),
         "created": datetime.now().isoformat(timespec="seconds"),
         "valid_until": (datetime.now() + timedelta(minutes=PLAN_VALID_MINUTES)).isoformat(timespec="seconds"),
         "source": source,
@@ -130,19 +138,33 @@ def execute_block(client: MidasClient, log: RunLog, plan: dict, verifying: bool 
         raise PlanError("계획을 만든 뒤 대상 블록이 바뀌었습니다. 계획을 다시 만드세요.", {"plan_id": plan["plan_id"]})
     log.write_json("backup.json", {"plan_id": plan["plan_id"], "block": plan["block"],
                                    "lines": before.get(plan["block"]), "backup_mgt": str(before_path)})
-    imp = (log.dir / "import.mgt").resolve()
-    imp.write_bytes(("*" + plan["block"] + "\n" + "\n".join(plan["desired_lines"]) + "\n").encode(MGT_ENCODING))
-    failed = None
-    try:
-        client.request("POST", "/doc/IMPORTMXT", {"Argument": str(imp)}, approved=True, verifying=verifying)
-    except LcsError as e:
-        failed = e.to_dict()
+    method = plan.get("method", "import")
+    failed, gui = None, None
+    if method == "shell":
+        from lcs.midas import gui_shell
+        # Spectrum.txt 와 같은 형식: 현재 단위(*UNIT, 바꾸지 않음) + 대상 블록, CRLF
+        blocks = ([("UNIT", before["UNIT"])] if before.get("UNIT") else []) + [(plan["block"], plan["desired_lines"])]
+        text = gui_shell.build_text(blocks)
+        (log.dir / "shell_input.mgt").write_bytes(text.encode(MGT_ENCODING))
+        try:
+            client.registry.check(*gui_shell.REGISTRY_KEY, approved=True, verifying=verifying)
+            gui = gui_shell.run_command_shell(text, log.dir)
+        except LcsError as e:
+            failed = e.to_dict()
+        log.write_json("shell_result.json", {"result": gui, "failed": failed})
+    else:
+        imp = (log.dir / "import.mgt").resolve()
+        imp.write_bytes(("*" + plan["block"] + "\n" + "\n".join(plan["desired_lines"]) + "\n").encode(MGT_ENCODING))
+        try:
+            client.request("POST", "/doc/IMPORTMXT", {"Argument": str(imp)}, approved=True, verifying=verifying)
+        except LcsError as e:
+            failed = e.to_dict()
     after, _ = _export_blocks(client, log, "after.mgt")
     ok = failed is None and _rows(after.get(plan["block"])) == _rows(plan["desired_lines"])
     hb, ha = _hash_others(before, plan["block"]), _hash_others(after, plan["block"])
     side = sorted(k for k in set(hb) | set(ha) if hb.get(k) != ha.get(k))
     st_after = connection.status(client)
-    result = {"plan_id": plan["plan_id"], "failed": failed,
+    result = {"plan_id": plan["plan_id"], "method": method, "failed": failed, "gui": gui,
               "verification": [{"target": plan["block"], "ok": ok, "got": after.get(plan["block"])}],
               "all_verified": ok and not side and st_after["fingerprint"] == st["fingerprint"],
               "side_effects": [{"block": k, "change": "생김" if k not in hb else "사라짐" if k not in ha else "바뀜"}
@@ -150,7 +172,8 @@ def execute_block(client: MidasClient, log: RunLog, plan: dict, verifying: bool 
               "model_fingerprint_same": st_after["fingerprint"] == st["fingerprint"],
               "block_count": {"before": len(before), "after": len(after)},
               "restore_hint": f"python -m lcs midas apply-effstiff --restore-from {log.run_id}"}
-    result["verified_endpoints"] = ["POST /doc/IMPORTMXT"] if result["all_verified"] else []
+    used = "GUI MGT_COMMAND_SHELL" if method == "shell" else "POST /doc/IMPORTMXT"
+    result["verified_endpoints"] = [used] if result["all_verified"] else []
     if side:
         result["warnings"] = [{"code": "UNPLANNED_CHANGES",
                                "message": f"가져오기 후 다른 블록 {len(side)}개가 달라졌습니다: {', '.join(side[:10])}"}]
@@ -167,8 +190,8 @@ def lines_from_backup(runs_dir: Path, run_id: str) -> list[str]:
 def check_block(client: MidasClient, log: RunLog, desired_lines: list[str]) -> dict:
     """모델을 내보내 유효강성 하중케이스 블록이 원하는 값인지 확인만 한다 (모델 변경 없음).
 
-    /doc/IMPORTMXT 가 MIDAS 세션을 끊어(2026-12-03 실측 2회) 자동 입력은 쓰지 않는다.
-    사용자가 MIDAS 에서 직접 입력한 뒤 이 확인으로 검증한다.
+    입력은 apply-effstiff(MGT Command Shell 화면 자동조작) 또는 MIDAS 직접 입력. /doc/IMPORTMXT 는 쓰지 않는다
+    (2026-12-03 실측 2회 세션 끊김).
     """
     blocks, path = _export_blocks(client, log, "check.mgt")
     cur = blocks.get(EFF_BLOCK)
@@ -180,5 +203,5 @@ def check_block(client: MidasClient, log: RunLog, desired_lines: list[str]) -> d
         out["missing"] = [l for l in desired_lines if _rows([l])[0] not in _rows(cur)]
         out["extra"] = [l for l in (cur or []) if _rows([l]) and _rows([l])[0] not in _rows(desired_lines)]
         out["warnings"] = [{"code": "EFFSTIFF_MISMATCH",
-                            "message": "유효강성 검토용 하중케이스가 규칙과 다릅니다. MIDAS 에서 직접 입력 후 다시 확인하세요"}]
+                            "message": "유효강성 검토용 하중케이스가 규칙과 다릅니다. p3_apply_effstiff.bat 로 입력하거나 MIDAS 에서 직접 입력하세요"}]
     return out

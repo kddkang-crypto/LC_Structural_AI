@@ -95,6 +95,15 @@ run: 20261202-170751_midas_probe · 모델: 00_Pushover_Seismic_Loads.xlsm 대�
   모델 재점검 과정에서 문제가 난 것으로 판단. 같은 모델에 MGT Command Shell 로 Spectrum.txt 를 실행할 때는 이 메시지가 전혀 나오지 않음(사용자 확인)
   → API 가져오기는 Command Shell 과 다르게 동작 → 모델 손상 위험. 유효강성 하중케이스는 MIDAS 직접 입력 + `check-effstiff`(내보내기 비교)로 확인
 
+## MGT Command Shell 화면 자동조작 (2026-12-03, 검증 전)
+
+- 공식 매뉴얼(MIDAS API Online Manual, DOC 11개: NEW·OPEN·CLOSE·SAVE·SAVEAS·STAGAS·IMPORT·IMPORTMXT·EXPORT·EXPORTMXT·ANAL)에
+  Command Shell 전용 엔드포인트 없음. IMPORTMXT 상세 페이지에도 병합/새 모델 설명 없음
+- 실패한 IMPORTMXT 파일(run 20261203-122420)은 *UNIT 없이 블록만, LF 줄바꿈. Command Shell 로 정상 실행된 Spectrum.txt 는 *UNIT 포함
+- 구현: `lcs/midas/gui_shell.py` (기존 프로그램과 같은 조작 순서), registry `GUI MGT_COMMAND_SHELL` = candidate.
+  보내는 텍스트: 현재 *UNIT + 유효강성 블록, CRLF. 적용 전후 MGT 내보내기로 대상 블록 일치·나머지 블록 불변 확인
+- 검증 실행: `p3_apply_effstiff.bat` → 결과 run_id·GEN NX 버전을 여기 기록한 뒤 verified 로 바꾼다
+
 ## 남은 L0 시험
 
 - 키 오류: 환경변수를 틀린 값으로 바꾸고 `midas status` → 응답 원문 기록

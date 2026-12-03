@@ -207,7 +207,12 @@ def _cmd_effstiff(args, step):
             stld = connection._records(c.get("/db/STLD"), "STLD")
             lines = mass_source.effective_stiffness_lines(stld)
             src = {"type": "rule", "rule": "협의 #21: 고정하중 전부 × 1.0, 활하중 전부 × 0.25"}
-        return {"plan": mgt_io.make_block_plan(c, log, lines, src, [])}
+        notes = []
+        if args.via == "shell":
+            notes.append({"code": "GUI_AUTOMATION",
+                          "message": "적용 중 MIDAS 화면을 자동으로 조작합니다 (Ctrl+F12 MGT Command Shell). "
+                                     "끝날 때까지 마우스·키보드를 건드리지 마세요. 중단하려면 마우스를 화면 왼쪽 위 모서리로"})
+        return {"plan": mgt_io.make_block_plan(c, log, lines, src, notes, method=args.via)}
     env, code = _run_with_client(step + " plan", _plan, pass_log=True)
     if code != EXIT_OK:
         return env, code
@@ -221,11 +226,45 @@ def _cmd_effstiff(args, step):
             " --verify-endpoints" if verifying else "")
         return env, EXIT_NEEDS_APPROVAL
     _emit(env)
-    ans = input("\n위 변경 내용을 MGT 가져오기로 적용할까요? 적용 전 모델을 MGT 로 백업합니다. (Y/N): ").strip().upper()
+    how = "MGT Command Shell 화면 자동조작으로" if plan.get("method") == "shell" else "MGT 가져오기로"
+    ans = input(f"\n위 변경 내용을 {how} 적용할까요? 적용 전 모델을 MGT 로 백업합니다. (Y/N): ").strip().upper()
     if ans != "Y":
         env["status"] = "cancelled"
         return env, EXIT_FAIL
     return _run_with_client(step, lambda c, log: mgt_io.execute_block(c, log, plan, verifying), pass_log=True)
+
+
+def _cmd_seismic_run(args, step):
+    from lcs.core.config import PROJECT_ROOT
+    from lcs.workflows.seismic_loads import run as srun
+    s = load_settings()
+    timeout = float(getattr(s.midas, "analysis_timeout_sec", 1800))
+    wbp = Path(args.workbook)
+    wbp = wbp if wbp.is_absolute() else PROJECT_ROOT / wbp
+
+    def ask_console(q, d):
+        print("\n[질문] " + q)
+        print(json.dumps(d, ensure_ascii=False, indent=2, default=str)[:3000])
+        return input("계속할까요? (Y/N): ").strip().upper() == "Y"
+
+    if args.approve:
+        plan = srun.load_plan(s.runs_dir, args.approve)
+        return _run_with_client(step, lambda c, log: srun.execute(c, log, plan, lambda q, d: False, timeout), pass_log=True)
+
+    env, code = _run_with_client(step + " plan", lambda c, log: {"plan": srun.make_plan(c, log, str(wbp))}, pass_log=True)
+    if code != EXIT_OK:
+        return env, code
+    plan = env["data"]["plan"]
+    if not args.interactive:
+        env["status"] = "needs_approval"
+        env["data"]["next"] = f"python -m lcs seismic run --approve {plan['plan_id']}"
+        return env, EXIT_NEEDS_APPROVAL
+    _emit(env)
+    ans = input("\n위 계획으로 지진하중 전체 흐름을 실행할까요? 단계마다 백업·재확인하고, 판단이 필요하면 멈추고 묻습니다. (Y/N): ")
+    if ans.strip().upper() != "Y":
+        env["status"] = "cancelled"
+        return env, EXIT_FAIL
+    return _run_with_client(step, lambda c, log: srun.execute(c, log, plan, ask_console, timeout), pass_log=True)
 
 
 def _run_local(step: str, fn):
@@ -332,8 +371,11 @@ def main(argv=None) -> int:
     gw.add_argument("--interactive", action="store_true", help="콘솔에서 Y 입력으로 승인 후 바로 적용")
     pw.add_argument("--verify-endpoints", action="store_true",
                     help="검증 전(candidate) 쓰기 API 사용을 허용하는 검증 실행. 재확인 통과 시 검증 근거가 됨")
-    pe = pm_sub.add_parser("apply-effstiff", help="유효강성 검토용 하중케이스(1.0D+0.25L)를 MGT 가져오기로 입력 (승인 필요)")
+    pe = pm_sub.add_parser("apply-effstiff",
+                           help="유효강성 검토용 하중케이스(1.0D+0.25L+0.2S)를 MGT Command Shell 화면 자동조작으로 입력 (승인 필요)")
     pe.add_argument("--restore-from", metavar="RUN_ID", help="이 적용 run 의 백업 값으로 되돌리는 계획 작성")
+    pe.add_argument("--via", choices=["shell", "import"], default="shell",
+                    help="입력 방식. shell = MGT Command Shell 화면 자동조작(기본), import = /doc/IMPORTMXT (rejected)")
     ge = pe.add_mutually_exclusive_group()
     ge.add_argument("--approve", metavar="PLAN_ID")
     ge.add_argument("--interactive", action="store_true")
@@ -372,6 +414,11 @@ def main(argv=None) -> int:
     ps = sub.add_parser("seismic", help="지진하중 업무")
     ps_sub = ps.add_subparsers(dest="cmd", required=True)
     ps_sub.add_parser("check", help="해석 결과 점검: 질량참여율·층전단력·고차모드 판정, results.json 생성 (조회 전용)")
+    pr2 = ps_sub.add_parser("run", help="지진하중 전체 흐름 (엑셀 → 1차 적용·해석 → 질량 확인 → 2차 적용·해석 → 고차모드). 승인 1회 + 필요 시 질문")
+    pr2.add_argument("--workbook", default=str(Path("work") / "00 Pushover_Seismic_Loads.xlsm"))
+    gr2 = pr2.add_mutually_exclusive_group()
+    gr2.add_argument("--approve", metavar="PLAN_ID", help="승인된 계획으로 실행 (질문이 생기면 멈춤)")
+    gr2.add_argument("--interactive", action="store_true", help="콘솔에서 계획 승인과 중간 질문에 Y/N 으로 답하며 실행")
 
     args = p.parse_args(argv)
     step = f"{args.group} {args.cmd}"
@@ -379,6 +426,8 @@ def main(argv=None) -> int:
     try:
         if args.group == "excel":
             env, code = _cmd_excel(args, step)
+        elif args.group == "seismic" and args.cmd == "run":
+            env, code = _cmd_seismic_run(args, step)
         elif args.group == "seismic" and args.cmd == "check":
             from lcs.workflows.seismic_loads.check import run_check
             env, code = _run_with_client(step, run_check, pass_log=True)

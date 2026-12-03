@@ -601,7 +601,7 @@ class ModelWriteTests(unittest.TestCase):
     def test_importmxt_rejected_and_check_effstiff(self):
         """/doc/IMPORTMXT 는 실측에서 MIDAS 세션을 끊어 rejected. 확인(check-effstiff)만 사용."""
         blk = "SET-LOAD-CASE-FOR-CHECK-EFFECTIVE-STIFFNESS"
-        code, env = self._run(["midas", "apply-effstiff", "--verify-endpoints"])
+        code, env = self._run(["midas", "apply-effstiff", "--via", "import", "--verify-endpoints"])
         code, env = self._run(["midas", "apply-effstiff", "--approve", env["run_id"], "--verify-endpoints"])
         self.assertFalse(env["data"]["all_verified"])
         self.assertEqual(env["data"]["failed"]["code"], "ENDPOINT_BLOCKED")
@@ -615,6 +615,88 @@ class ModelWriteTests(unittest.TestCase):
         code, env = self._run(["midas", "check-effstiff"])
         self.assertTrue(env["data"]["ok"])
         self.assertEqual(env["warnings"], [])
+
+    def _fake_shell(self, calls, mutate=None):
+        """화면 자동조작 대신: 붙여넣은 MGT 텍스트를 가짜 모델 블록에 병합 (Command Shell = 현재 모델 병합)."""
+        from lcs.midas import mgt as _mgt
+
+        def run(text, shot_dir, timeout=20.0):
+            calls.append(text)
+            self.store["_MGT"].update(_mgt.split_blocks(text))
+            if mutate:
+                mutate()
+            return {"steps": ["fake"], "chars": len(text)}
+        return run
+
+    def test_effstiff_via_command_shell(self):
+        """유효강성 하중케이스: 계획 → (검증 실행) 승인 → Command Shell → 내보내기로 재확인 → 복원 계획."""
+        from unittest import mock
+        from lcs.midas import gui_shell
+        blk = "SET-LOAD-CASE-FOR-CHECK-EFFECTIVE-STIFFNESS"
+        want = ["DL, 1", "LL, 0.25", "LL2, 0.25", "LL3, 0.25"]
+        calls = []
+        code, env = self._run(["midas", "apply-effstiff"])
+        self.assertEqual(code, 2, env)
+        plan = env["data"]["plan"]
+        self.assertEqual(plan["method"], "shell")
+        self.assertEqual(plan["desired_lines"], want)
+        self.assertIn("GUI_AUTOMATION", [w["code"] for w in plan["warnings"]])
+        with mock.patch.object(gui_shell, "run_command_shell", self._fake_shell(calls)):
+            # 검증 전(candidate) → --verify-endpoints 없이는 화면 조작 자체를 하지 않는다
+            code, env = self._run(["midas", "apply-effstiff", "--approve", plan["plan_id"]])
+            self.assertEqual(calls, [])
+            self.assertEqual(env["data"]["failed"]["code"], "ENDPOINT_BLOCKED")
+            self.assertEqual(self.store["_MGT"][blk], ["DL, 1", "LL, 0.25"])
+            code, env = self._run(["midas", "apply-effstiff", "--approve", plan["plan_id"], "--verify-endpoints"])
+        self.assertEqual(code, 0, env)
+        self.assertTrue(env["data"]["all_verified"], env)
+        self.assertEqual(env["data"]["verified_endpoints"], ["GUI MGT_COMMAND_SHELL"])
+        self.assertEqual(self.store["_MGT"][blk], want)
+        # 붙여넣은 텍스트: 현재 *UNIT + 대상 블록, CRLF (Spectrum.txt 형식)
+        self.assertEqual(calls[0], "*UNIT\r\nKN, MM, KJ, C\r\n\r\n*" + blk + "\r\n" + "\r\n".join(want) + "\r\n")
+        self.assertEqual(self.store["_MGT"]["UNIT"], ["KN, MM, KJ, C"])
+        apply_run = env["run_id"]
+        # 이미 규칙대로면 바꿀 것 없음
+        code, env = self._run(["midas", "apply-effstiff"])
+        self.assertEqual(code, 0, env)
+        self.assertTrue(env["data"]["plan"]["no_change"])
+        # 복원 계획: 백업 값으로
+        code, env = self._run(["midas", "apply-effstiff", "--restore-from", apply_run])
+        self.assertEqual(env["data"]["plan"]["desired_lines"], ["DL, 1", "LL, 0.25"])
+
+    def test_effstiff_shell_side_effect_reported(self):
+        """Command Shell 후 다른 블록이 바뀌면 all_verified=false + UNPLANNED_CHANGES."""
+        from unittest import mock
+        from lcs.midas import gui_shell
+
+        def touch():
+            self.store["_MGT"]["LOADTOMASS"] = ["XY, YES, YES, YES, YES, 9806", "DL, 2"]
+        code, env = self._run(["midas", "apply-effstiff"])
+        with mock.patch.object(gui_shell, "run_command_shell", self._fake_shell([], touch)):
+            code, env = self._run(["midas", "apply-effstiff", "--approve", env["run_id"], "--verify-endpoints"])
+        self.assertFalse(env["data"]["all_verified"])
+        self.assertEqual(env["data"]["side_effects"], [{"block": "LOADTOMASS", "change": "바뀜"}])
+        self.assertIn("UNPLANNED_CHANGES", [w["code"] for w in env["warnings"]])
+
+    def test_effstiff_shell_gui_failure(self):
+        """화면 조작 실패(버튼 못 찾음) → failed 에 GUI_AUTOMATION_FAILED, 모델 그대로, all_verified=false."""
+        from unittest import mock
+        from lcs.midas import gui_shell
+
+        def boom(text, shot_dir, timeout=20.0):
+            raise gui_shell.GuiAutomationError("Run 버튼을 찾지 못했습니다.", {"steps": ["MIDAS 창 활성화"]})
+        code, env = self._run(["midas", "apply-effstiff"])
+        with mock.patch.object(gui_shell, "run_command_shell", boom):
+            code, env = self._run(["midas", "apply-effstiff", "--approve", env["run_id"], "--verify-endpoints"])
+        self.assertFalse(env["data"]["all_verified"])
+        self.assertEqual(env["data"]["failed"]["code"], "GUI_AUTOMATION_FAILED")
+        self.assertEqual(self.store["_MGT"]["SET-LOAD-CASE-FOR-CHECK-EFFECTIVE-STIFFNESS"], ["DL, 1", "LL, 0.25"])
+
+    def test_gui_shell_build_text(self):
+        from lcs.midas import gui_shell
+        self.assertEqual(gui_shell.build_text([("A", ["1", "2"]), ("B", [])]), "*A\r\n1\r\n2\r\n\r\n*B\r\n")
+        self.assertTrue((gui_shell.IMAGE_DIR / "run.png").exists())
+        self.assertTrue((gui_shell.IMAGE_DIR / "Close.png").exists())
 
     def test_candidate_write_blocked_without_verify_flag(self):
         # PUT /db/SPFC 는 아직 후보(candidate) → --verify-endpoints 없이는 막혀야 함
@@ -879,3 +961,111 @@ def test_excel_write_rows_uses_explicit_range():
     wb.ws = lambda name=None: sh
     wb.write_rows("Mode_Shape", "A6", [[None, "Node", 1], ["x", None, 2.5]])
     assert sh.cells[(6, 2)] == "Node" and sh.cells[(7, 1)] == "x" and sh.cells[(7, 3)] == 2.5
+
+
+def _fake_run_env(monkeypatch_targets, totals_by_eigen):
+    """seismic run 흐름 시험용 가짜 MIDAS·엑셀. totals_by_eigen: {eigen: 누적질량%}"""
+    import types
+    from lcs.workflows.seismic_loads import run as R
+    state = {"eigen": 12, "applied": [], "asked": []}
+
+    class WB:
+        def __init__(self, path): self.path = path
+        def read_inputs(self): return {"eigen": state["eigen"], "phi_criteria": "내진기준", "fv80": False, "site": "S3"}
+        def run_spectrum(self, stage):
+            if stage == 1:
+                return f"*EIGEN-CTRL\nLANCZOS, {state['xl_eigen']}, 0, NO\n"
+            return "*SPLDCASE\n"
+        def write_inputs(self, v): state["xl_eigen"] = v["eigen"]
+        def save(self): pass
+
+    def convert(txt):
+        if "EIGEN-CTRL" in txt:
+            n = int(txt.split("LANCZOS, ")[1].split(",")[0])
+            return {"EIGV": {"TYPE": "LANCZOS", "iFREQ": n}, "SPFC": [], "SPLC": [], "warnings": [], "unsupported": []}
+        return {"EIGV": None, "SPFC": [], "SPLC": [{"NAME": "Rx"}], "warnings": [], "unsupported": []}
+
+    def mw_make_plan(c, sl, desired, src, u, w):
+        return {"no_change": False, "changes": [{"d": desired}], "ops": [{"key": k} for k in desired if desired[k]]}
+
+    def mw_execute(c, sl, p):
+        for o in p["ops"]:
+            state["applied"].append(o["key"])
+        eig = "EIGV" in [o["key"] for o in p["ops"]]   # 실측: 고유치 개수 변경 → SPLC aUSEMODE 자동 변경
+        return {"all_verified": True, "side_effects": [{"target": "SPLC", "changed_fields": ["aUSEMODE"]}] if eig else []}
+
+    def write_modal(wb, raw):
+        t = totals_by_eigen[state["eigen"]]
+        s = {d: {"total_sum": t, "first_mode": 1, "mode_90": 5 if t >= 90 else None} for d in ("X", "Y", "RZ")}
+        return {"rows": 1, "diffs": [], "modal": {"summary": s, "mode_count": state["eigen"], "min_total_sum": t},
+                "excel_modes": {"mode_rx": 5}}
+
+    patches = {
+        (R, "SeismicWorkbook"): WB,
+        (R.mgt, "convert"): convert,
+        (R.connection, "status"): lambda c: {"fingerprint": "F", "stories": []},
+        (R.connection, "_first_record"): lambda d, k: {"iFREQ": state["eigen"]},
+        (R.connection, "_records"): lambda d, k: {},
+        (R.model_write, "make_plan"): mw_make_plan,
+        (R.model_write, "execute"): mw_execute,
+        (R.model_write, "_read_current"): lambda c: {},
+        (R.model_write, "_fp"): lambda raw: "T",
+        (R.analysis, "make_plan"): lambda c, sl: {},
+        (R.analysis, "execute"): lambda c, p, t, check_table=None: {"total_sec": 1},
+        (R.results, "get_modal_raw"): lambda c: {},
+        (R.results, "get_story_shear_raw"): lambda c: {},
+        (R.excel_sync, "write_modal"): write_modal,
+        (R.excel_sync, "write_shear"): lambda wb, stor, raw: {"diffs": [], "higher_mode": [
+            {"story": "RF", "x_ratio": 1.1, "x_judge": "저차모드", "y_ratio": 1.0, "y_judge": "저차모드"}]},
+    }
+    # 적용 시 EIGV 가 바뀌면 모델 eigen 도 바뀐 것으로
+    orig_exec = patches[(R.model_write, "execute")]
+
+    def exec_and_set(c, sl, p):
+        r = orig_exec(c, sl, p)
+        if "EIGV" in [o["key"] for o in p["ops"]]:
+            state["eigen"] = state["xl_eigen"]
+        return r
+    patches[(R.model_write, "execute")] = exec_and_set
+    import lcs.workflows.seismic_loads.check as CK
+    patches[(CK, "run_check")] = lambda c, log: {"results_file": "results.json"}
+    for (mod, name), val in patches.items():
+        monkeypatch_targets.append((mod, name, getattr(mod, name)))
+        setattr(mod, name, val)
+    return R, state
+
+
+def test_seismic_run_eigen_retry_then_stage2(tmp_path=None):
+    import tempfile
+    from pathlib import Path as _P
+    from lcs.core.runlog import RunLog
+    saved = []
+    try:
+        R, state = _fake_run_env(saved, {12: 85.0, 50: 95.0})
+        state["xl_eigen"] = 12
+        d = _P(tempfile.mkdtemp())
+        plan_log = RunLog(d, "seismic_run_plan")
+        (plan_log.dir / "Spectrum_stage1.txt").write_text("*EIGEN-CTRL\nLANCZOS, 12, 0, NO\n", encoding="utf-8")
+        plan = {"plan_id": plan_log.run_id, "workbook": "wb.xlsm", "model": {"fingerprint": "F", "targets_fingerprint": "T"}}
+        asked = []
+
+        class C:
+            runlog = None
+            def get(self, p): return {}
+        out = R.execute(C(), RunLog(d, "seismic_run"), plan, lambda q, det: asked.append(det) or True)
+        assert [a.get("next_eigen") for a in asked] == [50]
+        assert state["applied"] == ["EIGV", "EIGV", "SPLC"]
+        assert out["eigen_modes"] == 50 and out["procedure"] == "비선형정적절차"
+        assert any(s["step"] == "2차 해석" for s in out["steps"])
+
+        # N 을 고르면 멈춘다 (모델은 1차까지만)
+        state.update(eigen=12, xl_eigen=12, applied=[])
+        try:
+            R.execute(C(), RunLog(d, "seismic_run"), plan, lambda q, det: False)
+            assert False, "멈춰야 함"
+        except R.RunStopped as e:
+            assert "Eigen 50" in e.message
+        assert state["applied"] == ["EIGV"]
+    finally:
+        for mod, name, val in reversed(saved):
+            setattr(mod, name, val)
