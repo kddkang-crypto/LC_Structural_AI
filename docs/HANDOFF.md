@@ -29,11 +29,10 @@ MIDAS GEN NX 의 구조 설계 업무를 AI 가 수행하고 결과를 사용자
 
 ## 3. 다음 할 일 (순서대로)
 
-1. 엑셀 work 사본 VBA 수정 (#18): 지진하중!E8 "메모장", G8 옵션, Module2·3 의 notepad 줄을 G8 조건으로 감싸기 (VBA 프로젝트는 COM 접근이 막혀 사용자가 VBE 에서 직접)
-2. P6 (bat 메뉴 통합, GUI)
-3. 푸시오버 하중(#16): 원본은 `legacy/vba/Module2.bas`. 입력 셀은 고차모드!L10~M13·L14~L17·P17·Q17 (decisions.md).
+1. P6 (bat 메뉴 통합, GUI) — GUI 에 R 개별 입력 칸 (#17)
+2. 푸시오버 하중(#16): 원본은 `legacy/vba/Module2.bas`. 입력 셀은 고차모드!L10~M13·L14~L17·P17·Q17 (decisions.md).
    협의 필요: SEIS 파라미터 고정값, PUSHOVER-CTRL `DL,1 / LL,0.25` 고정(#21 과 다름), 층하중 조합 3 방식의 기본값
-4. GitHub 반영: `git_save.bat` (2026-12-03 현재 로컬 main 이 GitHub 보다 앞섬)
+3. GitHub 반영: `git_save.bat` (2026-12-03 현재 로컬 main 이 GitHub 보다 앞섬)
 
 참고 (Command Shell): 버튼을 못 찾으면 `gui_fail.png` 를 보고 `lcs/midas/gui_png/` 이미지를 현재 화면에서 다시 캡처한다.
 

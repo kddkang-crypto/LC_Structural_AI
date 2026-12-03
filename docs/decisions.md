@@ -27,7 +27,7 @@
 | 2026-12-03 | 14 | 층 정보 | 1단계는 Story 조회만, 수정하지 않음 |
 | 2026-12-03 | 15 | 강도감소계수 기준 | 엑셀 지진하중!C7(설계·진단·내진기준)을 입력으로 읽어 G3 φ 로 입력 |
 | 2026-12-03 | 17 | 스펙트럼 R 적용 | 시험으로 판별하지 않는다. R 은 모델마다 사용자가 입력창(현재 엑셀 지진하중!D3, P6 GUI 에서도 개별 입력 칸)에 직접 넣는 값으로 두고, 프로그램은 입력값을 그대로 쓴다 |
-| 2026-12-03 | 18 | 출력 경로와 메모장 | work 사본의 VBA 최소 수정 허용. 지진하중!G8 = 메모장 열기 (TRUE 일 때만 열림, 비어 있거나 FALSE 면 안 열림, E8 라벨 "메모장"). Module3 `Spectrum_Function`·Module2 끝의 `Shell ... notepad` 줄을 `If CBool(ThisWorkbook.Worksheets("지진하중").Range("G8").Value2) Then` 으로 감싼다. 출력 경로 C:\TXT\ 는 그대로. 원본(C:\midas_auto\xlsx)·legacy/vba 는 수정하지 않음 |
+| 2026-12-03 | 18 | 출력 경로와 메모장 | work 사본의 VBA 최소 수정 허용. 지진하중!G8 = 메모장 열기 (TRUE 일 때만 열림, 비어 있거나 FALSE 면 안 열림, E8 라벨 "메모장"). Module3 `Spectrum_Function`·Module2 끝의 `Shell ... notepad` 줄을 `If CBool(ThisWorkbook.Worksheets("지진하중").Range("G8").Value2) Then` 으로 감싼다. 출력 경로 C:\TXT\ 는 그대로. 원본(C:\midas_auto\xlsx)·legacy/vba 는 수정하지 않음. **적용(12/3)**: work 사본 Module2 242행·Module3 217행 수정, E8 라벨. 시험: G8 빈칸·FALSE → 메모장 안 열림, TRUE → 열림, Spectrum.txt 는 모두 갱신. 수정 전 사본 work\00 Pushover_Seismic_Loads.before_vba18_20261203.xlsm |
 
 ## 미정 항목
 
@@ -36,6 +36,8 @@
 - 항목 원문 출처: claude.ai 문서 「LC_Structural_AI 개발계획 (1단계)」 https://claude.ai/artifact/EcPMfFsZV2wPbYJyQYDmYD
   "사용자와 협의해야 할 기술적 사항" (2026-12-03 옮겨 적음). 제안은 개발계획의 제안, 현재 구현은 v0.7.0 기준
 
+- #16 참고: work 사본(엑셀 템플릿 원본에서 복사)의 Module2 에는 공유받은 legacy/vba/Module2.bas 에 없는 `*LOADCOMB` 블록
+  (`NAME=1.0(D)+0.25(L)`, `ST, DL, 1, ST, LL, 0.25`)이 78행 뒤에 더 있다. 어느 쪽이 최신인지 #16 착수 때 확인
 - #17 배경: SPFC 의 `VAL.R_` 와 aFUNC 값(이미 IE/R 반영)의 관계는 R=1 모델에서만 확인됨 → 시험 대신 R 을 사용자 입력으로 두기로 결정
 - 고차모드!K17:Q17 조사 (2026-12-03, work 사본 읽기 전용): 수식이 아닌 상수 — K17 "RF", L17 11300, M17·N17 0.78387872,
   O17 678120380.8795, P17 51290.7257, Q17 5392.8975. 같은 영역 K10 "PushOver", K14:L16 Step 100 · Disp 100 · Node 9999.
