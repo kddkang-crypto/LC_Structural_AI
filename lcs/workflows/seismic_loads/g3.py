@@ -30,7 +30,7 @@ def desired(stld: dict, dist_unit: str, criteria: str, snow_pf: float | None = N
     eff = mass_source.effective_stiffness_cases(stld)
     want = {"PZEF": dict(PZEF), "LTOM": mass["ltom"], "DCON": {"DGNCODE": DGNCODE}, "SRDF": dict(PHI[criteria])}
     not_applied = [{"block": "SET-LOAD-CASE-FOR-CHECK-EFFECTIVE-STIFFNESS",
-                    "reason": "JSON API 없음 → apply-effstiff (MGT 가져오기)로 입력 (협의 #21·#22: 1.0D + 0.25L + 0.2S, 해당 케이스 전부)",
+                    "reason": "JSON API 없음 → apply-effstiff (MGT Command Shell 화면 자동조작)로 입력 (협의 #21·#22: 1.0D + 0.25L + 0.2S, 해당 케이스 전부)",
                     "입력할 값": [f"{c['LCNAME']} × {c['FACTOR']}" for c in eff]}]
     info = {"criteria": criteria, "snow_pf": snow_pf, "mass_table": mass["table"], "effective_stiffness": eff}
     return want, not_applied, mass["warnings"], info
