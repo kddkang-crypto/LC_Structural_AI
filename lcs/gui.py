@@ -1,8 +1,9 @@
 """지진하중 GUI (P6) — 기존 legacy/Pushover_Seismic_Loads.py 화면을 CLI 기능 호출형으로 바꾼 것.
 
 화면 자동조작·클립보드 대신 `lcs.cli.run([...])` 을 그대로 부른다. 결과·기록은 CLI 와 같이 runs\\ 에 남는다.
-모델을 바꾸는 명령은 `--interactive` 로 부르고, 승인 질문(cli.CONFIRM)·중간 질문(cli.ASK)을 대화상자로 바꿔 끼운다.
-즉 GUI 의 [승인] 은 사람이 콘솔에서 Y 를 누르는 것과 같다. 에이전트(Claude)는 이 GUI 를 쓰지 않는다.
+모델을 바꾸는 명령은 `--interactive` 로 부르고, 승인 질문(cli.CONFIRM)·중간 질문(cli.ASK)을 GUI 함수로 바꿔 끼운다.
+계획 승인은 따로 묻지 않는다: 사람이 버튼을 누른 것을 승인으로 본다 (협의 #24). 계획은 로그 창과 run 폴더에 남는다.
+실행 중 판단 질문(cli.ASK: Eigen 재시도, 계획 밖 변경 등)은 대화상자로 묻는다. 에이전트(Claude)는 이 GUI 를 쓰지 않는다.
 
 실행: python -m lcs.gui   (p6_gui.bat)
 """
@@ -74,7 +75,7 @@ def _fmt_num(v) -> str:
 
 
 def summarize(env: dict, limit: int = 20000) -> str:
-    """CLI 결과 JSON → 사람이 읽을 요약 (계획 승인창·로그용)."""
+    """CLI 결과 JSON → 사람이 읽을 요약 (로그용)."""
     lines = [f"[{env.get('status')}] {env.get('step')}  run_id={env.get('run_id')}"]
     err = env.get("error")
     if err:
@@ -130,14 +131,14 @@ class App:
         ttk.Label(form, text="적설 Pf (kN/m²)", width=16).grid(row=r, column=0, sticky="w", pady=2)
         self.vars["snow_pf"] = tk.StringVar()
         ttk.Entry(form, textvariable=self.vars["snow_pf"], width=10).grid(row=r, column=1, sticky="w")
-        ttk.Label(form, text="G3 입력 때만 사용. 적설 케이스 없으면 비움").grid(row=r + 1, column=1, sticky="w")
+        ttk.Label(form, text="기본값 입력 때만 사용. 적설 케이스 없으면 비움").grid(row=r + 1, column=1, sticky="w")
 
         bar = ttk.Frame(form)
         bar.grid(row=r + 2, column=0, columnspan=2, sticky="w", pady=(8, 0))
         self._btn(bar, "엑셀에서 읽기", self.load_inputs)
         self._btn(bar, "입력 저장", self.save_inputs)
 
-        acts = ttk.LabelFrame(main, text="MIDAS 작업 (모델 변경은 계획을 보여준 뒤 [승인] 해야 적용)", padding=8)
+        acts = ttk.LabelFrame(main, text="MIDAS 작업 (버튼을 누르면 바로 적용. 적용 전 백업·적용 후 재확인)", padding=8)
         acts.grid(row=1, column=0, sticky="ew", pady=8)
         self._btn(acts, "1. 접속 확인", lambda: self.start(["midas", "status"]))
         self._btn(acts, "2. 기본값 입력", self.apply_g3)
@@ -191,7 +192,9 @@ class App:
         return box.get("v")
 
     def confirm(self, question: str, env: dict) -> bool:
-        return bool(self._on_ui(lambda: self._dialog("승인 요청", question, summarize(env))))
+        """계획 승인: 버튼을 누른 것으로 승인 (협의 #24). 계획 요약만 로그에 남긴다."""
+        self._ui_queue.put(lambda: self.write("[계획 — 버튼 실행으로 승인]\n" + summarize(env, limit=4000)))
+        return True
 
     def ask(self, question: str, detail: dict) -> bool:
         text = json.dumps(detail, ensure_ascii=False, indent=2, default=str)[:20000]
@@ -214,8 +217,8 @@ class App:
         def close(ok):
             res["ok"] = ok
             win.destroy()
-        ttk.Button(bar, text="승인", command=lambda: close(True)).pack(side="left", padx=6)
-        ttk.Button(bar, text="취소", command=lambda: close(False)).pack(side="left", padx=6)
+        ttk.Button(bar, text="계속", command=lambda: close(True)).pack(side="left", padx=6)
+        ttk.Button(bar, text="멈춤", command=lambda: close(False)).pack(side="left", padx=6)
         win.protocol("WM_DELETE_WINDOW", lambda: close(False))
         self.root.wait_window(win)
         return res["ok"]
@@ -309,7 +312,7 @@ class App:
     def apply_effstiff(self):
         if not messagebox.askokcancel(
                 "화면 자동조작", "MGT Command Shell 을 화면 자동조작으로 엽니다.\n"
-                "계획을 승인한 뒤 끝날 때까지 마우스·키보드를 건드리지 마세요.\n"
+                "[확인] 을 누르면 바로 시작합니다. 끝날 때까지 마우스·키보드를 건드리지 마세요.\n"
                 "MIDAS 에서 다른 파일을 열거나 바꾸지 마세요."):
             return
         self.start(["midas", "apply-effstiff", "--interactive"])
