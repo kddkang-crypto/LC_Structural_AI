@@ -36,8 +36,9 @@
 - 항목 원문 출처: claude.ai 문서 「LC_Structural_AI 개발계획 (1단계)」 https://claude.ai/artifact/EcPMfFsZV2wPbYJyQYDmYD
   "사용자와 협의해야 할 기술적 사항" (2026-12-03 옮겨 적음). 제안은 개발계획의 제안, 현재 구현은 v0.7.0 기준
 
-- #16 참고: work 사본(엑셀 템플릿 원본에서 복사)의 Module2 에는 공유받은 legacy/vba/Module2.bas 에 없는 `*LOADCOMB` 블록
-  (`NAME=1.0(D)+0.25(L)`, `ST, DL, 1, ST, LL, 0.25`)이 78행 뒤에 더 있다. 어느 쪽이 최신인지 #16 착수 때 확인
+- #16 참고 (12/3 해소): 기준 파일은 C:\midas_auto\xlsx\Pushover_Seismic_Loads.xlsm (사용자 지정, 가장 최신). 그 Module2 에는
+  `*LOADCOMB` 블록(`NAME=1.0(D)+0.25(L)`, `ST, DL, 1, ST, LL, 0.25`)이 있다 → legacy/vba/Module2.bas 를 기준 파일 내보내기로 교체.
+  기준 파일과 work 사본 비교: VBA 3개 모듈 동일(메모장 수정 전), 시트는 실행 결과 데이터와 Eigen F1(기준 15, work 12)만 다름
 - #17 배경: SPFC 의 `VAL.R_` 와 aFUNC 값(이미 IE/R 반영)의 관계는 R=1 모델에서만 확인됨 → 시험 대신 R 을 사용자 입력으로 두기로 결정
 - 고차모드!K17:Q17 조사 (2026-12-03, work 사본 읽기 전용): 수식이 아닌 상수 — K17 "RF", L17 11300, M17·N17 0.78387872,
   O17 678120380.8795, P17 51290.7257, Q17 5392.8975. 같은 영역 K10 "PushOver", K14:L16 Step 100 · Disp 100 · Node 9999.

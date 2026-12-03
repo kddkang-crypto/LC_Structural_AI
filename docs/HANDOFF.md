@@ -30,7 +30,7 @@ MIDAS GEN NX 의 구조 설계 업무를 AI 가 수행하고 결과를 사용자
 ## 3. 다음 할 일 (순서대로)
 
 1. P6 (bat 메뉴 통합, GUI) — GUI 에 R 개별 입력 칸 (#17)
-2. 푸시오버 하중(#16): 원본은 `legacy/vba/Module2.bas`. 입력 셀은 고차모드!L10~M13·L14~L17·P17·Q17 (decisions.md).
+2. 푸시오버 하중(#16): 원본은 `legacy/vba/Module2.bas` (기준 파일 C:\midas_auto\xlsx\Pushover_Seismic_Loads.xlsm 에서 내보냄, *LOADCOMB 포함). 입력 셀은 고차모드!L10~M13·L14~L17·P17·Q17 (decisions.md).
    협의 필요: SEIS 파라미터 고정값, PUSHOVER-CTRL `DL,1 / LL,0.25` 고정(#21 과 다름), 층하중 조합 3 방식의 기본값
 3. GitHub 반영: `git_save.bat` (2026-12-03 현재 로컬 main 이 GitHub 보다 앞섬)
 

@@ -76,6 +76,13 @@ Private Sub GenerateSeismicLoadFile(ByVal Mode As SeismicMode)
     Print #f, "kN    , M, KCAL, C"
 
     Print #f, ""
+
+    Print #f, "*LOADCOMB    ; Combinations"
+    Print #f, "NAME=1.0(D)+0.25(L), GEN, ACTIVE, 0, 0, , 0, 0, 0, 1"
+    Print #f, "        ST , DL, 1, ST, LL, 0.25"
+
+    Print #f, ""
+    
     Print #f, "*STLDCASE    ; Static Load Cases"
     Print #f, "   Ex_PO   , USER , "
     Print #f, "   Ey_PO   , USER , "
