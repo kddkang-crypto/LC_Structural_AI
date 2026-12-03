@@ -9,7 +9,7 @@ Claude Code 등에서 이 저장소를 이어서 작업할 때 **가장 먼저 �
 
 MIDAS GEN NX 의 구조 설계 업무를 AI 가 수행하고 결과를 사용자(구조기술사)와 기술적으로 논의하는 시스템.
 1단계: 기존 지진하중 프로그램(`legacy/Pushover_Seismic_Loads.py` + 엑셀 VBA)을
-**화면 자동조작·클립보드 없이 MIDAS NX API + 엑셀 COM** 으로 다시 만든다.
+**MIDAS NX API + 엑셀 COM** 으로 다시 만든다. API 가 없는 곳만 화면 자동조작을 쓴다 (현재 MGT Command Shell 하나).
 엑셀 VBA 계산은 그대로 쓰고, 결과는 기존 엑셀 양식 + AI 용 JSON 으로 남긴다.
 
 ## 2. 진행 상황
@@ -29,7 +29,11 @@ MIDAS GEN NX 의 구조 설계 업무를 AI 가 수행하고 결과를 사용자
 
 ## 3. 다음 할 일 (순서대로)
 
-1. 미정 협의 항목(decisions.md 하단) 정리, P6.
+1. 미정 협의 항목(decisions.md 하단) — #7, #9~11, #13~15, #18 은 개발계획 원문을 사용자에게 받아 옮겨 적고 협의. #17 은 R≠1 모델 시험 필요
+2. P6 (bat 메뉴 통합, GUI)
+3. 푸시오버 하중(#16): 원본은 `legacy/vba/Module2.bas`. 입력 셀은 고차모드!L10~M13·L14~L17·P17·Q17 (decisions.md).
+   협의 필요: SEIS 파라미터 고정값, PUSHOVER-CTRL `DL,1 / LL,0.25` 고정(#21 과 다름), 층하중 조합 3 방식의 기본값
+4. GitHub 반영: `git_save.bat` (2026-12-03 현재 로컬 main 이 GitHub 보다 앞섬)
 
 참고 (Command Shell): 버튼을 못 찾으면 `gui_fail.png` 를 보고 `lcs/midas/gui_png/` 이미지를 현재 화면에서 다시 캡처한다.
 
@@ -77,6 +81,7 @@ lcs/
       results.py              /post/TABLE: 질량참여율(EIGENVALUEMODE SUB_TABLES), 층전단력(STORY_SHEAR_FOR_RS)
       model_write.py          모델 쓰기: 계획(현재→변경) · 백업 · 적용 · 재조회 · 계획 밖 변경(side_effects) · 복원
       mgt_io.py               MGT 내보내기(/doc/EXPORTMXT) · 블록 비교 · 블록 쓰기(Command Shell). 가져오기(IMPORTMXT)는 사용 금지
+      doc_save.py             모델 파일 저장 (/doc/SAVE, /doc/SAVEAS — candidate)
     gui_shell.py              MGT Command Shell 화면 자동조작 (Ctrl+F12 → 붙여넣기 → Run/Close 이미지 클릭), gui_png\ 버튼 이미지
   excel/
     layouts.py                MIDAS 표 → 기존 엑셀 붙여넣기 배치 (Mode_Shape·Story·Input), 셀 단위 일치 검증됨
@@ -88,8 +93,10 @@ lcs/
     excel_sync.py             결과를 엑셀에 쓰고 엑셀 판정 vs Python 판정 비교
     check.py                  해석 결과 점검 → results.json (AI 용)
     run.py                    전체 흐름 (계획 → 1차 → 질량/Eigen 재시도 → 2차 → 고차모드)
-tests/unit/test_p1.py         61개. 가짜 MIDAS 서버 + 실측 응답(fixtures)으로 MIDAS 없이 실행: python -m pytest -q tests
+tests/unit/test_p1.py         가짜 MIDAS 서버 + 실측 응답(fixtures)으로 MIDAS 없이 실행: python -m pytest -q tests
+                              (pytest 가 없으면 python -m unittest discover -s tests/unit -t .)
 tests/fixtures/               실측 응답·기존 엑셀 결과 (검증 기준)
+legacy/                       기존 프로그램 (수정 금지): Pushover_Seismic_Loads.py, vba/Module1~3.bas (cp949)
 ```
 
 ## 6. 확정된 공학 규칙 (요약, 원문은 decisions.md)
@@ -112,7 +119,7 @@ tests/fixtures/               실측 응답·기존 엑셀 결과 (검증 기준
   적용 후 계획 밖 변경을 side_effects 로 보고하고, 흐름에서는 2차에서 SPLC 를 다시 쓴다
 - **`/doc/IMPORTMXT`(MGT 가져오기) 사용 금지**: 블록 하나만 가져와도 세션이 끊기고 Masonry Infill Strut 할당 삭제 오류.
   MGT Command Shell 과 다르게 동작. registry 에 rejected 로 막아 둠. 공식 매뉴얼(2026-12-03 확인)에 Command Shell 전용 엔드포인트는 없음
-  → 유효강성 하중케이스는 MGT Command Shell 화면 자동조작(`apply-effstiff`, registry `GUI MGT_COMMAND_SHELL` candidate)으로 입력.
+  → 유효강성 하중케이스는 MGT Command Shell 화면 자동조작(`apply-effstiff`, registry `GUI MGT_COMMAND_SHELL` verified, run 20261203-160016)으로 입력.
   보내는 텍스트는 Spectrum.txt 형식(현재 *UNIT + 블록, CRLF). 적용 전후 MGT 내보내기로 대상 블록·나머지 블록을 비교
 - `/doc/EXPORTMXT` 는 안전 (0.2초, cp949). JSON API 가 없는 설정을 읽는 데 쓴다
 - 응답 키가 경로와 다른 것: SRDF → `SRDFRC`, DCO → `DCORC`, /DESIGN/RC/DRC → `DCON`
