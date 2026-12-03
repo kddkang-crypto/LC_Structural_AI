@@ -649,12 +649,8 @@ class ModelWriteTests(unittest.TestCase):
         self.assertEqual(plan["desired_lines"], want)
         self.assertIn("GUI_AUTOMATION", [w["code"] for w in plan["warnings"]])
         with mock.patch.object(gui_shell, "run_command_shell", self._fake_shell(calls)):
-            # 검증 전(candidate) → --verify-endpoints 없이는 화면 조작 자체를 하지 않는다
+            # GUI MGT_COMMAND_SHELL 은 verified (run 20261203-160016) → --verify-endpoints 없이 적용
             code, env = self._run(["midas", "apply-effstiff", "--approve", plan["plan_id"]])
-            self.assertEqual(calls, [])
-            self.assertEqual(env["data"]["failed"]["code"], "ENDPOINT_BLOCKED")
-            self.assertEqual(self.store["_MGT"][blk], ["DL, 1", "LL, 0.25"])
-            code, env = self._run(["midas", "apply-effstiff", "--approve", plan["plan_id"], "--verify-endpoints"])
         self.assertEqual(code, 0, env)
         self.assertTrue(env["data"]["all_verified"], env)
         self.assertEqual(env["data"]["verified_endpoints"], ["GUI MGT_COMMAND_SHELL"])

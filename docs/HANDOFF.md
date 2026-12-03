@@ -20,7 +20,7 @@ MIDAS GEN NX 의 구조 설계 업무를 AI 가 수행하고 결과를 사용자
 | P2 | 해석 실행, 결과 표(질량참여율·층전단력) 조회, 고차모드 판정 — 기존 엑셀과 값 일치 | 완료 |
 | P3 | 모델 쓰기 (계획 → 승인 → 백업 → 적용 → 재조회 확인 → 복원), MGT→JSON 변환 | 완료 |
 | P3 | G3 기본값 API 입력 (패널존·질량·설계기준·φ), 질량·적설 규칙 | 완료 |
-| P3 | 유효강성 하중케이스 입력: MGT Command Shell 화면 자동조작 (`apply-effstiff`) | **코드 완료, 실제 MIDAS 검증 실행 전** |
+| P3 | 유효강성 하중케이스 입력: MGT Command Shell 화면 자동조작 (`apply-effstiff`) | 완료 — verified (run 20261203-160016). 삭제 후 재입력 시험 통과 (api_verification.md) |
 | P5-1 | 엑셀 연결: 시트 배치를 API 데이터로 재현, 엑셀 판정 = Python 판정 (실측 일치) | 완료 |
 | P5-2 | 전체 흐름 `seismic run` (혼합 승인) | 완료 — 실측 run 20261203-154413 (Eigen 12, 질량 100%, 고차모드 없음 → 비선형정적, 엑셀 = Python) |
 | P5-3 | 기존 프로그램 결과와 동등성(L4) 비교 | 완료 — 같은 모델에서 기존 프로그램 결과와 동일 (2026-12-03 사용자 확인, run 20261203-154413) |
@@ -29,10 +29,9 @@ MIDAS GEN NX 의 구조 설계 업무를 AI 가 수행하고 결과를 사용자
 
 ## 3. 다음 할 일 (순서대로)
 
-1. **`p3_apply_effstiff.bat` 검증 실행** — 유효강성 하중케이스 입력이 필요한 모델에서 실행 (현재 모델은 이미 규칙대로라 미실행).
-   결과(`all_verified`, `side_effects`, `shell_result.json`, 실패 시 `gui_fail.png`)를 `docs/api_verification.md` 에 기록한 뒤
-   `GUI MGT_COMMAND_SHELL` 을 verified 로 바꾼다. 버튼을 못 찾으면 `lcs/midas/gui_png/` 이미지를 현재 화면에서 다시 캡처
-2. 미정 협의 항목(decisions.md 하단) 정리, P6.
+1. 미정 협의 항목(decisions.md 하단) 정리, P6.
+
+참고 (Command Shell): 버튼을 못 찾으면 `gui_fail.png` 를 보고 `lcs/midas/gui_png/` 이미지를 현재 화면에서 다시 캡처한다.
 
 참고 (P5 실행 메모):
 - Eigen 은 12 유지(2026-12-03 사용자 결정): `seismic run --eigen 12` 가 엑셀 F1 을 12 로 맞춘다.
@@ -50,7 +49,7 @@ MIDAS GEN NX 의 구조 설계 업무를 AI 가 수행하고 결과를 사용자
 | p3_g3_probe.bat | G3 관련 현재값 조회 | 없음 |
 | p3_apply_g3.bat | G3 기본값 입력 (φ 기준·적설 Pf 입력) | 승인 후 |
 | p3_check_effstiff.bat | 유효강성 하중케이스가 규칙대로인지 확인 (MGT 내보내기 비교) | 없음 |
-| p3_apply_effstiff.bat | 유효강성 하중케이스 입력 (MGT Command Shell 화면 자동조작, 검증 실행) | 승인 후 |
+| p3_apply_effstiff.bat | 유효강성 하중케이스 입력 (MGT Command Shell 화면 자동조작, 실행 중 마우스·키보드 사용 금지) | 승인 후 |
 | p3_export_mgt.bat | 모델을 MGT 로 내보내기 | 없음 |
 | p3_apply_mgt.bat / p3_restore_last.bat | MGT(Spectrum.txt) 적용 / 마지막 적용 되돌리기 | 승인 후 |
 | p5_excel_test.bat / p5_excel_fill.bat | 엑셀 연결 시험 / 해석 결과를 엑셀에 쓰고 판정 비교 | 해석만 (승인 후) |

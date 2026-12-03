@@ -331,9 +331,11 @@
       "method": "GUI",
       "path": "MGT_COMMAND_SHELL",
       "kind": "write",
-      "status": "candidate",
+      "status": "verified",
+      "verified_date": "2026-12-03",
+      "verified_version": "GEN NX 2026",
       "purpose": "API 가 아닌 화면 자동조작: MGT Command Shell(Ctrl+F12)로 MGT 텍스트 실행 (lcs/midas/gui_shell.py). 유효강성 검토용 하중케이스 입력 전용. 결과는 MGT 내보내기로 재확인",
-      "note": "기존 프로그램과 같은 조작 순서. 실행 중 마우스·키보드를 건드리지 않는다. 첫 사용은 --verify-endpoints(검증 실행)"
+      "note": "기존 프로그램과 같은 조작 순서. 실행 중 마우스·키보드를 건드리지 않는다. 검증: run 20261203-160016 (유효강성 블록 생성, 다른 블록 변화 없음)"
     }
   ]
 }
