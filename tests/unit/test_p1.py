@@ -627,3 +627,16 @@ class BoundaryTests(unittest.TestCase):
                 (("Rx(RS)", 130.0, 1.0), ("Rx_PO(RS)", 100.0, 1.0), ("Ry(RS)", 1.0, 130.0001), ("Ry_PO(RS)", 1.0, 100.0))]
         h = judge_higher_mode({"rows": rows}, stories)[0]
         self.assertEqual((h["x_judge"], h["y_judge"]), ("저차모드", "고차모드"))
+
+
+class RealStage1Tests(unittest.TestCase):
+    def test_real_stage1_equals_synth_and_live(self):
+        F = Path(__file__).resolve().parents[1] / "fixtures"
+        real = (F / "mgt" / "Spectrum_stage1_real_20261203.txt").read_text(encoding="utf-8")
+        synth = (F / "mgt" / "Spectrum_stage1_synth_from_vba.txt").read_text(encoding="utf-8")
+        self.assertEqual(real.replace("\r", ""), synth.replace("\r", ""))
+        from lcs.midas import mgt
+        from lcs.midas.services.model_write import same
+        c = mgt.convert(real)
+        live = json.loads((F / "genx_20261202" / "GET_db_SPFC.json").read_text(encoding="utf-8"))["SPFC"]["1"]
+        self.assertTrue(same(c["SPFC"][0], live))

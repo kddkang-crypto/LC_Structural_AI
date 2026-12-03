@@ -49,9 +49,16 @@ run: 20261202-170751_midas_probe · 모델: 00_Pushover_Seismic_Loads.xlsm 대�
 
 | 엔드포인트 | 결과 | 비고 |
 | --- | --- | --- |
-| PUT/POST /db/EIGV | 미시험 | 본문 `{"Assign": {"1": {TYPE, iFREQ, bMINMAX, bSTRUM}}}` (GET 응답과 같은 구조) |
-| PUT/POST /db/SPFC | 미시험 | GET 응답과 같은 구조. MGT 변환 결과가 실측 모델과 전 필드 일치(합성 1차 MGT 기준) |
-| PUT/POST /db/SPLC | 미시험 | MGT 변환 결과가 실측 모델과 전 필드 일치(실제 Spectrum.txt 기준) |
+| POST /db/EIGV | **확인** (12/3) | run 20261203-105704. 고유치 조건이 없는 모델에 생성 → HTTP 201, 재조회 전 필드 일치. 0.17초 |
+| PUT /db/EIGV | 미시험 | 본문 `{"Assign": {"1": {TYPE, iFREQ, bMINMAX, bSTRUM}}}` (GET 응답과 같은 구조) |
+| POST /db/SPFC | **확인** (12/3) | run 20261203-105704. 스펙트럼 함수(159점) 생성 → HTTP 201, 재조회 전 필드 일치. 0.11초 |
+| PUT /db/SPFC | 미시험 | GET 응답과 같은 구조. MGT 변환 결과가 실측 모델과 전 필드 일치(합성 1차 MGT 기준) |
+| POST /db/SPLC | **확인** (12/3) | run 20261203-110409. 하중케이스 4개 생성, 각 0.11~0.14초, 재조회 전 필드 일치 |
+| PUT /db/SPLC | 미시험 | MGT 변환 결과가 실측 모델과 전 필드 일치(실제 Spectrum.txt 기준) |
+
+- 실제 1차 Spectrum.txt(2026-12-03)가 변환기 시험용 재구성 파일과 바이트 단위로 동일 → 변환기 검증 완료 (tests/fixtures/mgt/Spectrum_stage1_real_20261203.txt)
+- 1차·2차 적용 후 모델의 EIGV·SPFC·SPLC 가 12/2 원래 모델(tests/fixtures/genx_20261202)과 전 필드 일치 → 지워졌던 해석 조건을 API 로 완전히 복원
+- 비어 있는 항목을 GET 하면 `{"message": ""}` 가 온다 (레코드 없음으로 처리)
 
 검증 방법: `p3_apply_mgt.bat` (= `apply-mgt --interactive --verify-endpoints`). 적용 후 GET 재확인이 모두 통과하면 verified 로 바꾼다.
 
