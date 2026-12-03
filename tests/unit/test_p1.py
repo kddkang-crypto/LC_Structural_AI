@@ -489,8 +489,8 @@ class ModelWriteTests(unittest.TestCase):
 
             def do_GET(self):
                 key = self.path.rsplit("/", 1)[-1]
-                if key in ("EIGV", "SPFC", "SPLC"):
-                    return self._reply(200, {key: st[key]} if st[key] else {})
+                if key in st:
+                    return self._reply(200, {{"SRDF": "SRDFRC"}.get(key, key): st[key]} if st[key] else {})
                 return FakeMidas.do_GET(self)
 
             def do_PUT(self):
@@ -503,6 +503,15 @@ class ModelWriteTests(unittest.TestCase):
 
             def do_POST(self):
                 key = self.path.rsplit("/", 1)[-1]
+                if key in ("EXPORTMXT", "IMPORTMXT"):  # 블록 dict 로 흉내: 내보내기 = 파일 쓰기, 가져오기 = 블록 병합
+                    from lcs.midas import mgt as _mgt
+                    path = Path(self._body()["Argument"])
+                    if key == "EXPORTMXT":
+                        txt = "".join(f"*{k}\n" + "".join(l + "\n" for l in v) for k, v in st["_MGT"].items())
+                        path.write_bytes(txt.encode("cp949"))
+                    else:
+                        st["_MGT"].update(_mgt.split_blocks(path.read_bytes().decode("cp949")))
+                    return self._reply(200, {"message": "MIDAS GEN NX command complete"})
                 for i, rec in self._body()["Assign"].items():
                     st[key][i] = rec
                 return self._reply(200, {key: {}})
@@ -520,6 +529,14 @@ class ModelWriteTests(unittest.TestCase):
         self.store.clear()
         self.store.update(EIGV=load("GET_db_EIGV.json")["EIGV"], SPFC=load("GET_db_SPFC.json")["SPFC"],
                           SPLC=load("GET_db_SPLC.json")["SPLC"])
+        g3 = lambda n: json.loads((self.FX / "genx_20261203_g3" / n).read_text(encoding="utf-8"))
+        self.store.update(LTOM=g3("007_GET_db_LTOM.json")["LTOM"], PZEF=g3("008_GET_db_PZEF.json")["PZEF"],
+                          DCON=g3("005_GET_db_DCON.json")["DCON"],
+                          SRDF=g3("004_GET_DESIGN_RC_KDS_41_20_2022_SRDF.json")["SRDFRC"],
+                          STLD=g3("011_GET_db_STLD.json")["STLD"],
+                          _MGT={"UNIT": ["KN, MM, KJ, C"], "LOADTOMASS": ["XY, YES, YES, YES, YES, 9806", "DL, 1"],
+                                "SET-LOAD-CASE-FOR-CHECK-EFFECTIVE-STIFFNESS": ["DL, 1", "LL, 0.25"],
+                                "ENDDATA": []})
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
         (root / "settings.json").write_text(json.dumps({
@@ -562,13 +579,54 @@ class ModelWriteTests(unittest.TestCase):
         self.assertTrue(env["data"]["all_verified"])
         self.assertEqual(self.store["SPLC"], original)
 
+    def test_apply_g3_end_to_end_and_restore(self):
+        original = json.loads(json.dumps(self.store["LTOM"]))
+        code, env = self._run(["midas", "apply-g3", "--verify-endpoints"])
+        self.assertEqual((code, env["status"]), (2, "needs_approval"), env)
+        self.assertEqual([c["target"] for c in env["data"]["plan"]["changes"]], ["LTOM"])
+        self.assertEqual(env["data"]["plan"]["not_applied"][0]["입력할 값"],
+                         ["DL × 1.0", "LL × 0.25", "LL2 × 0.25", "LL3 × 0.25"])
+        code, env = self._run(["midas", "apply-g3", "--approve", env["run_id"], "--verify-endpoints"])
+        self.assertEqual(code, 0, env)
+        self.assertTrue(env["data"]["all_verified"])
+        self.assertEqual(env["data"]["side_effects"], [])
+        self.assertEqual([x["LCNAME"] for x in self.store["LTOM"]["1"]["vLC"]], ["DL", "LL2", "LL3"])
+        apply_run = env["run_id"]
+        code, env = self._run(["midas", "restore", "--from", apply_run, "--verify-endpoints"])
+        self.assertEqual([c["target"] for c in env["data"]["plan"]["changes"]], ["LTOM"])
+        code, env = self._run(["midas", "restore", "--approve", env["run_id"], "--verify-endpoints"])
+        self.assertEqual(code, 0, env)
+        self.assertEqual(self.store["LTOM"], original)
+
+    def test_importmxt_rejected_and_check_effstiff(self):
+        """/doc/IMPORTMXT 는 실측에서 MIDAS 세션을 끊어 rejected. 확인(check-effstiff)만 사용."""
+        blk = "SET-LOAD-CASE-FOR-CHECK-EFFECTIVE-STIFFNESS"
+        code, env = self._run(["midas", "apply-effstiff", "--verify-endpoints"])
+        code, env = self._run(["midas", "apply-effstiff", "--approve", env["run_id"], "--verify-endpoints"])
+        self.assertFalse(env["data"]["all_verified"])
+        self.assertEqual(env["data"]["failed"]["code"], "ENDPOINT_BLOCKED")
+        self.assertEqual(self.store["_MGT"][blk], ["DL, 1", "LL, 0.25"])      # 모델 그대로
+        code, env = self._run(["midas", "check-effstiff"])
+        self.assertEqual(code, 0, env)
+        self.assertFalse(env["data"]["ok"])
+        self.assertEqual(env["data"]["missing"], ["LL2, 0.25", "LL3, 0.25"])
+        self.assertEqual([w["code"] for w in env["warnings"]], ["EFFSTIFF_MISMATCH"])
+        self.store["_MGT"][blk] = ["DL, 1", "LL, 0.25", "LL2, 0.25", "LL3, 0.25"]  # 사용자가 직접 입력
+        code, env = self._run(["midas", "check-effstiff"])
+        self.assertTrue(env["data"]["ok"])
+        self.assertEqual(env["warnings"], [])
+
     def test_candidate_write_blocked_without_verify_flag(self):
-        self.store["SPLC"] = {}
-        code, env = self._run(["midas", "apply-mgt", "--txt", self.stage2])
+        # PUT /db/SPFC 는 아직 후보(candidate) → --verify-endpoints 없이는 막혀야 함
+        rid = next(iter(self.store["SPFC"]))
+        self.store["SPFC"][rid]["SCALE"] = 2.5
+        tampered = json.loads(json.dumps(self.store["SPFC"]))
+        code, env = self._run(["midas", "apply-mgt", "--txt", self.stage1])
+        self.assertIn("SPFC", [c["target"] for c in env["data"]["plan"]["changes"]])
         code, env = self._run(["midas", "apply-mgt", "--approve", env["run_id"]])
         self.assertFalse(env["data"]["all_verified"])
         self.assertEqual(env["data"]["failed"]["code"], "ENDPOINT_BLOCKED")
-        self.assertEqual(self.store["SPLC"], {})
+        self.assertEqual(self.store["SPFC"], tampered)
 
     def test_eigen_change_then_restore(self):
         txt = Path(self.tmp.name) / "eig50.txt"
@@ -640,3 +698,106 @@ class RealStage1Tests(unittest.TestCase):
         c = mgt.convert(real)
         live = json.loads((F / "genx_20261202" / "GET_db_SPFC.json").read_text(encoding="utf-8"))["SPFC"]["1"]
         self.assertTrue(same(c["SPFC"][0], live))
+
+
+def test_side_effect_eigv_put_adds_modes_to_splc_real_20261203():
+    """실측: EIGV 12→15 PUT 후 MIDAS 가 SPLC 4개의 aUSEMODE 에 13~15 모드를 자동 추가."""
+    import json as _json
+    from pathlib import Path as _P
+    from lcs.midas.services import model_write as mw
+    d = _P(__file__).resolve().parents[1] / "fixtures" / "genx_20261203_put_eigv"
+    before = _json.loads((d / "backup.json").read_text(encoding="utf-8"))["raw"]
+    after = _json.loads((d / "after.json").read_text(encoding="utf-8"))
+    ops = [{"key": "EIGV", "id": "1"}]
+    se = mw.find_side_effects(before, after, ops)
+    assert [(x["target"], x["id"], x["changed_fields"]) for x in se] == [
+        ("SPLC", str(i), ["aUSEMODE"]) for i in range(1, 5)]
+    # 계획에 SPLC 도 포함됐다면 부작용이 아님
+    assert mw.find_side_effects(before, after, ops + [{"key": "SPLC", "id": str(i)} for i in range(1, 5)]) == []
+
+
+def test_mass_source_storage_and_permanent_equipment():
+    """협의 #20: 창고 활하중 25%, 영구설비 100%, 고정하중 100%, 일반 활하중 제외 (사용자 화면 2026-12-03)."""
+    from lcs.workflows.seismic_loads import mass_source as ms
+    stld = {"1": {"NAME": "DL", "TYPE": "D", "DESC": ""}, "2": {"NAME": "LL", "TYPE": "L", "DESC": ""},
+            "3": {"NAME": "Ex_PO", "TYPE": "USER", "DESC": ""}, "4": {"NAME": "Ey_PO", "TYPE": "USER", "DESC": ""},
+            "5": {"NAME": "LL2", "TYPE": "L", "DESC": "창고"}, "6": {"NAME": "LL3", "TYPE": "L", "DESC": "영구 설비"}}
+    r = ms.select(stld, "MM")
+    assert r["vLC"] == [{"LCNAME": "DL", "FACTOR": 1.0}, {"LCNAME": "LL2", "FACTOR": 0.25},
+                        {"LCNAME": "LL3", "FACTOR": 1.0}]
+    assert r["ltom"]["GRAV"] == 9806.0 and r["ltom"]["DIR"] == "XY"
+    assert r["warnings"] == []
+
+
+def test_mass_source_legacy_model_equals_vba():
+    """기존 모델(DL·LL·PO)에서는 기존 VBA 와 같은 'DL × 1' 만 나와야 한다."""
+    import json as _json
+    from pathlib import Path as _P
+    from lcs.workflows.seismic_loads import mass_source as ms
+    d = _P(__file__).resolve().parents[1] / "fixtures" / "genx_20261202" / "GET_db_STLD.json"
+    r = ms.select(_json.loads(d.read_text(encoding="utf-8"))["STLD"], "MM")
+    assert r["vLC"] == [{"LCNAME": "DL", "FACTOR": 1.0}] and r["warnings"] == []
+
+
+def test_mass_source_unlabeled_extra_live_load_warns():
+    from lcs.workflows.seismic_loads import mass_source as ms
+    r = ms.select({"1": {"NAME": "DL", "TYPE": "D", "DESC": ""}, "2": {"NAME": "LL2", "TYPE": "L", "DESC": ""}}, "MM")
+    assert [w["code"] for w in r["warnings"]] == ["MASS_LL_NO_DESC"]
+
+
+def test_g3_plan_against_real_model_20261203():
+    """실측 모델(LL2 창고, LL3 영구설비, φ=1): 내진기준이면 LTOM 만 바뀌고 나머지는 그대로."""
+    import json as _json
+    from pathlib import Path as _P
+    from lcs.midas.services import model_write as mw
+    from lcs.workflows.seismic_loads import g3
+    d = _P(__file__).resolve().parents[1] / "fixtures" / "genx_20261203_g3"
+    ld = lambda n: _json.loads((d / n).read_text(encoding="utf-8"))
+    current = {"LTOM": ld("007_GET_db_LTOM.json"), "PZEF": ld("008_GET_db_PZEF.json"),
+               "DCON": ld("005_GET_db_DCON.json"), "SRDF": ld("004_GET_DESIGN_RC_KDS_41_20_2022_SRDF.json")}
+    stld = ld("011_GET_db_STLD.json")["STLD"]
+    want, not_applied, warns, info = g3.desired(stld, "MM", "내진기준")
+    ops = mw.build_ops(current, want)
+    assert [(o["key"], o["method"], o["changed_fields"]) for o in ops] == [("LTOM", "PUT", ["vLC"])]
+    assert ops[0]["after"]["vLC"] == [{"LCNAME": "DL", "FACTOR": 1.0}, {"LCNAME": "LL2", "FACTOR": 0.25},
+                                      {"LCNAME": "LL3", "FACTOR": 1.0}]
+    assert not_applied[0]["입력할 값"] == ["DL × 1.0", "LL × 0.25", "LL2 × 0.25", "LL3 × 0.25"]
+    # 설계기준이면 φ 도 바뀜
+    ops2 = mw.build_ops(current, g3.desired(stld, "MM", "설계기준")[0])
+    assert [o["key"] for o in ops2] == ["LTOM", "SRDF"]
+    assert mw._op_summary(ops[0])["diffs"]["질량 반영 하중"] == {"현재": ["DL×1"], "변경": ["DL×1.0", "LL2×0.25", "LL3×1.0"]}
+
+
+def test_effective_stiffness_multiple_dead_live():
+    """협의 #21: DL1·DL2 … 모두 1.0, LL 계열 모두 0.25."""
+    from lcs.workflows.seismic_loads import mass_source as ms
+    stld = {"1": {"NAME": "DL1", "TYPE": "D"}, "2": {"NAME": "DL2", "TYPE": "D"}, "3": {"NAME": "LL1", "TYPE": "L"},
+            "4": {"NAME": "LL2", "TYPE": "L", "DESC": "창고"}, "5": {"NAME": "Ex_PO", "TYPE": "USER"}}
+    assert ms.effective_stiffness_cases(stld) == [
+        {"LCNAME": "DL1", "FACTOR": 1.0}, {"LCNAME": "DL2", "FACTOR": 1.0},
+        {"LCNAME": "LL1", "FACTOR": 0.25}, {"LCNAME": "LL2", "FACTOR": 0.25}]
+
+
+def test_mgt_io_decode_and_watch_blocks():
+    from lcs.midas.services import mgt_io
+    from lcs.midas import mgt
+    txt = "*UNIT\nKN, MM\n*SET-LOAD-CASE-FOR-CHECK-EFFECTIVE-STIFFNESS\nDL, 1\nLL, 0.25\n"
+    for raw in (txt.encode("cp949"), txt.encode("utf-16"), txt.encode("utf-8-sig")):
+        b = mgt.split_blocks(mgt_io.decode(raw))
+        assert b["SET-LOAD-CASE-FOR-CHECK-EFFECTIVE-STIFFNESS"] == ["DL, 1", "LL, 0.25"]
+
+
+def test_snow_mass_and_gravity_rules():
+    """협의 #22: 적설 — 유효강성(중력) 20% 항상, 질량은 Pf > 1.5 kN/m² 일 때만 20%."""
+    from lcs.workflows.seismic_loads import mass_source as ms
+    stld = {"1": {"NAME": "DL", "TYPE": "D", "DESC": ""}, "2": {"NAME": "LL", "TYPE": "L", "DESC": ""},
+            "3": {"NAME": "SL", "TYPE": "S", "DESC": ""}}
+    assert ms.effective_stiffness_lines(stld) == ["DL, 1", "LL, 0.25", "SL, 0.2"]
+    r = ms.select(stld, "MM")                       # Pf 모름 → 제외 + 경고
+    assert r["vLC"] == [{"LCNAME": "DL", "FACTOR": 1.0}]
+    assert [w["code"] for w in r["warnings"]] == ["MASS_SNOW_PF_REQUIRED"]
+    assert ms.select(stld, "MM", 1.5)["vLC"] == [{"LCNAME": "DL", "FACTOR": 1.0}]      # 경계 1.5 는 제외
+    assert ms.select(stld, "MM", 1.8)["vLC"] == [{"LCNAME": "DL", "FACTOR": 1.0}, {"LCNAME": "SL", "FACTOR": 0.2}]
+    # 설명에 '적설' 로 표시한 경우도 적설로 인식
+    stld2 = {"1": {"NAME": "DL", "TYPE": "D"}, "2": {"NAME": "SNOW", "TYPE": "USER", "DESC": "적설 하중"}}
+    assert ms.effective_stiffness_lines(stld2) == ["DL, 1", "SNOW, 0.2"]

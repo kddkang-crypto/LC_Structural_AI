@@ -1,0 +1,40 @@
+{
+  "STLD": {
+    "1": {
+      "NO": 1,
+      "NAME": "DL",
+      "TYPE": "D",
+      "DESC": ""
+    },
+    "2": {
+      "NO": 2,
+      "NAME": "LL",
+      "TYPE": "L",
+      "DESC": ""
+    },
+    "3": {
+      "NO": 3,
+      "NAME": "Ex_PO",
+      "TYPE": "USER",
+      "DESC": ""
+    },
+    "4": {
+      "NO": 4,
+      "NAME": "Ey_PO",
+      "TYPE": "USER",
+      "DESC": ""
+    },
+    "5": {
+      "NO": 5,
+      "NAME": "LL2",
+      "TYPE": "L",
+      "DESC": "창고"
+    },
+    "6": {
+      "NO": 6,
+      "NAME": "LL3",
+      "TYPE": "L",
+      "DESC": "영구설비"
+    }
+  }
+}

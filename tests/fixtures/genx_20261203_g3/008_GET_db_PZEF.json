@@ -1,0 +1,9 @@
+{
+  "PZEF": {
+    "1": {
+      "OPT_OFFSET": true,
+      "OFFS_FACTOR": 0.5,
+      "OUTPUT_POSITION": 2
+    }
+  }
+}

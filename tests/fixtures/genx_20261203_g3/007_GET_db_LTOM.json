@@ -1,0 +1,18 @@
+{
+  "LTOM": {
+    "1": {
+      "DIR": "XY",
+      "bNODAL": true,
+      "bBEAM": true,
+      "bFLOOR": true,
+      "bPRES": true,
+      "GRAV": 9806,
+      "vLC": [
+        {
+          "LCNAME": "DL",
+          "FACTOR": 1
+        }
+      ]
+    }
+  }
+}

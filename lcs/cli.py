@@ -131,6 +131,21 @@ def _cmd_model_write(args, step):
         plan = model_write.load_plan(s.runs_dir, args.approve)
         return _run_with_client(step, lambda c, log: model_write.execute(c, log, plan, verifying), pass_log=True)
 
+    if args.cmd == "apply-g3":
+        from lcs.workflows.seismic_loads import g3
+
+        def _g3_plan(c, log):
+            stld = connection._records(c.get("/db/STLD"), "STLD")
+            dist = (connection._first_record(c.get("/db/UNIT"), "UNIT") or {}).get("DIST", "MM")
+            crit = {"design": "설계기준", "diagnosis": "진단기준", "seismic": "내진기준"}.get(args.criteria, args.criteria)
+            want, not_applied, warns, info = g3.desired(stld, dist, crit, args.snow_pf)
+            plan = model_write.make_plan(c, log, want, {"type": "g3", **info}, [], warns)
+            plan["not_applied"] = not_applied
+            log.write_json("plan.json", plan)
+            return {"plan": plan}
+        env, code = _run_with_client(step + " plan", _g3_plan, pass_log=True)
+        return _finish_write_plan(args, env, code, verifying, step)
+
     if args.cmd == "apply-mgt":
         if not Path(args.txt).exists():
             raise ConfigError(f"MGT 파일이 없습니다: {args.txt}", {"path": args.txt})
@@ -149,6 +164,10 @@ def _cmd_model_write(args, step):
     env, code = _run_with_client(step + " plan",
                                  lambda c, log: {"plan": model_write.make_plan(c, log, desired, source, unsupported, warns)},
                                  pass_log=True)
+    return _finish_write_plan(args, env, code, verifying, step)
+
+
+def _finish_write_plan(args, env, code, verifying, step):
     if code != EXIT_OK:
         return env, code
     plan = env["data"]["plan"]
@@ -169,6 +188,44 @@ def _cmd_model_write(args, step):
         env["status"] = "cancelled"
         return env, EXIT_FAIL
     return _run_with_client(step, lambda c, log: model_write.execute(c, log, plan, verifying), pass_log=True)
+
+
+def _cmd_effstiff(args, step):
+    from lcs.midas.services import mgt_io
+    from lcs.workflows.seismic_loads import mass_source
+    s = load_settings()
+    verifying = bool(args.verify_endpoints)
+    if args.approve:
+        plan = model_write.load_plan(s.runs_dir, args.approve, action="mgt_block")
+        return _run_with_client(step, lambda c, log: mgt_io.execute_block(c, log, plan, verifying), pass_log=True)
+
+    def _plan(c, log):
+        if args.restore_from:
+            lines = mgt_io.lines_from_backup(s.runs_dir, args.restore_from)
+            src = {"type": "backup", "run_id": args.restore_from}
+        else:
+            stld = connection._records(c.get("/db/STLD"), "STLD")
+            lines = mass_source.effective_stiffness_lines(stld)
+            src = {"type": "rule", "rule": "협의 #21: 고정하중 전부 × 1.0, 활하중 전부 × 0.25"}
+        return {"plan": mgt_io.make_block_plan(c, log, lines, src, [])}
+    env, code = _run_with_client(step + " plan", _plan, pass_log=True)
+    if code != EXIT_OK:
+        return env, code
+    plan = env["data"]["plan"]
+    if plan["no_change"]:
+        env["data"]["message"] = "모델이 이미 원하는 상태입니다. 바꿀 항목이 없습니다."
+        return env, EXIT_OK
+    if not args.interactive:
+        env["status"] = "needs_approval"
+        env["data"]["next"] = f"python -m lcs midas apply-effstiff --approve {plan['plan_id']}" + (
+            " --verify-endpoints" if verifying else "")
+        return env, EXIT_NEEDS_APPROVAL
+    _emit(env)
+    ans = input("\n위 변경 내용을 MGT 가져오기로 적용할까요? 적용 전 모델을 MGT 로 백업합니다. (Y/N): ").strip().upper()
+    if ans != "Y":
+        env["status"] = "cancelled"
+        return env, EXIT_FAIL
+    return _run_with_client(step, lambda c, log: mgt_io.execute_block(c, log, plan, verifying), pass_log=True)
 
 
 def _save_early_failure(step: str, env: dict) -> None:
@@ -212,6 +269,23 @@ def main(argv=None) -> int:
     gw.add_argument("--interactive", action="store_true", help="콘솔에서 Y 입력으로 승인 후 바로 적용")
     pw.add_argument("--verify-endpoints", action="store_true",
                     help="검증 전(candidate) 쓰기 API 사용을 허용하는 검증 실행. 재확인 통과 시 검증 근거가 됨")
+    pe = pm_sub.add_parser("apply-effstiff", help="유효강성 검토용 하중케이스(1.0D+0.25L)를 MGT 가져오기로 입력 (승인 필요)")
+    pe.add_argument("--restore-from", metavar="RUN_ID", help="이 적용 run 의 백업 값으로 되돌리는 계획 작성")
+    ge = pe.add_mutually_exclusive_group()
+    ge.add_argument("--approve", metavar="PLAN_ID")
+    ge.add_argument("--interactive", action="store_true")
+    pe.add_argument("--verify-endpoints", action="store_true")
+    pm_sub.add_parser("check-effstiff", help="유효강성 검토용 하중케이스가 규칙(1.0D+0.25L+0.2S)대로인지 MGT 내보내기로 확인 (모델 변경 없음)")
+    pm_sub.add_parser("export-mgt", help="모델을 MGT 파일로 내보내 run 폴더에 저장하고 주요 블록 요약 (모델 변경 없음)")
+    pg = pm_sub.add_parser("apply-g3", help="G3 기본값(패널존·하중→질량·RC 설계기준·φ)을 API 로 입력 (승인 필요)")
+    pg.add_argument("--criteria", choices=["설계기준", "진단기준", "내진기준", "design", "diagnosis", "seismic"],
+                    default="내진기준", help="강도감소계수 φ 기준 (기존 엑셀 C7). 기본 내진기준. 영문 별칭 design/diagnosis/seismic")
+    pg.add_argument("--snow-pf", type=float, metavar="kN/m2",
+                    help="평지붕 적설하중 Pf. 적설하중 케이스가 있을 때 필요 (1.5 초과면 질량에 20%% 반영)")
+    gg = pg.add_mutually_exclusive_group()
+    gg.add_argument("--approve", metavar="PLAN_ID", help="승인된 계획으로 적용")
+    gg.add_argument("--interactive", action="store_true", help="콘솔에서 Y 입력으로 승인 후 바로 적용")
+    pg.add_argument("--verify-endpoints", action="store_true", help="후보 쓰기 엔드포인트 검증 실행")
     pr = pm_sub.add_parser("restore", help="apply-mgt 실행 전 백업으로 되돌리기 (승인 필요)")
     pr.add_argument("--from", dest="from_run", metavar="RUN_ID", help="백업이 있는 적용 run 폴더 이름 (계획 작성 시 필요)")
     gr = pr.add_mutually_exclusive_group()
@@ -236,7 +310,7 @@ def main(argv=None) -> int:
             env, code = _envelope("ok", step, _cmd_endpoints(args)), EXIT_OK
         elif args.cmd == "status":
             env, code = _run_with_client(step, connection.status)
-        elif args.cmd in ("apply-mgt", "restore"):
+        elif args.cmd in ("apply-mgt", "restore", "apply-g3"):
             env, code = _cmd_model_write(args, step)
         elif args.cmd == "analyze":
             env, code = _cmd_analyze(args, step)
@@ -244,6 +318,19 @@ def main(argv=None) -> int:
             env, code = _run_with_client(step, lambda c, log: results.table_probe(c, log.dir, args.round), pass_log=True)
         elif args.cmd == "probe":
             env, code = _run_with_client(step, lambda c: connection.probe(c, args.include_large))
+        elif args.cmd == "check-effstiff":
+            from lcs.midas.services import mgt_io
+            from lcs.workflows.seismic_loads import mass_source
+
+            def _chk(c, log):
+                stld = connection._records(c.get("/db/STLD"), "STLD")
+                return mgt_io.check_block(c, log, mass_source.effective_stiffness_lines(stld))
+            env, code = _run_with_client(step, _chk, pass_log=True)
+        elif args.cmd == "apply-effstiff":
+            env, code = _cmd_effstiff(args, step)
+        elif args.cmd == "export-mgt":
+            from lcs.midas.services import mgt_io
+            env, code = _run_with_client(step, lambda c, log: mgt_io.export_model(c, log), pass_log=True)
         else:
             p.error(f"알 수 없는 명령: {step}")
             return EXIT_FAIL

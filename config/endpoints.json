@@ -99,8 +99,11 @@
       "method": "PUT",
       "path": "/db/EIGV",
       "kind": "write",
-      "status": "candidate",
-      "purpose": "고유치 해석조건 수정"
+      "status": "verified",
+      "purpose": "고유치 해석조건 수정",
+      "verified_date": "2026-12-03",
+      "verified_version": "GEN NX (버전 기록 필요)",
+      "note": "iFREQ 12→15 수정 → HTTP 200, 응답 본문 = 수정된 레코드, 재조회 일치 (run 20261203-110732). 15→12 복원도 HTTP 200·재조회 일치 (run 20261203-111513)"
     },
     {
       "method": "POST",
@@ -133,8 +136,11 @@
       "method": "PUT",
       "path": "/db/SPLC",
       "kind": "write",
-      "status": "candidate",
-      "purpose": "스펙트럼 하중케이스 수정"
+      "status": "verified",
+      "purpose": "스펙트럼 하중케이스 수정",
+      "verified_date": "2026-12-03",
+      "verified_version": "GEN NX (버전 기록 필요)",
+      "note": "복원 시험에서 하중케이스 4개 aUSEMODE 수정 → 각각 HTTP 200, 재조회 일치 (run 20261203-111513). 주의: EIGV iFREQ 를 올리면 MIDAS 가 aUSEMODE 에 새 모드를 bUSE=True 로 자동 추가함"
     },
     {
       "method": "POST",
@@ -169,6 +175,154 @@
       "verified_date": "2026-12-03",
       "verified_version": "GEN NX (버전 기록 필요)",
       "note": "빈 모델에 생성 → HTTP 201, 응답 본문 = 생성된 레코드. 재조회 결과가 요청과 전 필드 일치 (run 20261203-105704)"
+    },
+    {
+      "method": "GET",
+      "path": "/db/PZEF",
+      "kind": "read",
+      "status": "verified",
+      "probe": true,
+      "purpose": "패널존 효과 (G3: *PANEL-ZONE YES, 0.5, 2) [공식 매뉴얼: OPT_OFFSET, OFFS_FACTOR, OUTPUT_POSITION]",
+      "verified_date": "2026-12-03",
+      "verified_version": "GEN NX (버전 기록 필요)",
+      "note": "응답 {PZEF:{\"1\":{OPT_OFFSET:true, OFFS_FACTOR:0.5, OUTPUT_POSITION:2}}} — G3 기본값과 같음 (run 20261203-115304)"
+    },
+    {
+      "method": "GET",
+      "path": "/db/LTOM",
+      "kind": "read",
+      "status": "verified",
+      "probe": true,
+      "purpose": "하중→질량 변환 (G3: *LOADTOMASS XY, 9806, DL×1) [공식 매뉴얼: DIR, bNODAL, bBEAM, bFLOOR, bPRES, GRAV, vLC]",
+      "verified_date": "2026-12-03",
+      "verified_version": "GEN NX (버전 기록 필요)",
+      "note": "응답 {LTOM:{\"1\":{DIR:XY, bNODAL…bPRES:true, GRAV:9806, vLC:[DL×1]}}} (run 20261203-115304)"
+    },
+    {
+      "method": "GET",
+      "path": "/db/DCON",
+      "kind": "read",
+      "status": "verified",
+      "probe": true,
+      "purpose": "RC 설계기준 (G3: *DGN-CONC CODE=KDS 41 20 : 2022) [공식 매뉴얼 db 목록]",
+      "verified_date": "2026-12-03",
+      "verified_version": "GEN NX (버전 기록 필요)",
+      "note": "응답 {DCON:{\"1\":{DGNCODE:\"KDS 41 20 : 2022\"}}} (run 20261203-115304)"
+    },
+    {
+      "method": "GET",
+      "path": "/DESIGN/RC/DRC",
+      "kind": "read",
+      "status": "verified",
+      "probe": true,
+      "purpose": "RC 설계기준 (신규 DESIGN 경로) [공식 매뉴얼: DGNCODE]",
+      "verified_date": "2026-12-03",
+      "verified_version": "GEN NX (버전 기록 필요)",
+      "note": "응답 키는 DCON (/db/DCON 과 같은 내용) (run 20261203-115304)"
+    },
+    {
+      "method": "GET",
+      "path": "/DESIGN/RC/KDS-41-20-2022/DCO",
+      "kind": "read",
+      "status": "verified",
+      "probe": true,
+      "purpose": "RC 설계 옵션 (G3 *DGN-CONC 일부) [공식 매뉴얼]",
+      "verified_date": "2026-12-03",
+      "verified_version": "GEN NX (버전 기록 필요)",
+      "note": "응답 키는 DCORC. SEISMIC_PROV false 등 11개 필드 (run 20261203-115304)"
+    },
+    {
+      "method": "GET",
+      "path": "/DESIGN/RC/KDS-41-20-2022/SRDF",
+      "kind": "read",
+      "status": "verified",
+      "probe": true,
+      "purpose": "RC 강도감소계수 φ (G3: 설계/진단/내진기준 선택) [공식 매뉴얼: PHI_T, PHI_C1, PHI_C2, PHI_V]",
+      "verified_date": "2026-12-03",
+      "verified_version": "GEN NX (버전 기록 필요)",
+      "note": "응답 키는 SRDFRC. PHI_T, PHI_C1, PHI_C2, PHI_V (이번 모델 모두 1 = 내진기준) (run 20261203-115304)"
+    },
+    {
+      "method": "PUT",
+      "path": "/db/PZEF",
+      "kind": "write",
+      "status": "candidate",
+      "purpose": "패널존 효과 수정 (G3)"
+    },
+    {
+      "method": "POST",
+      "path": "/db/PZEF",
+      "kind": "write",
+      "status": "candidate",
+      "purpose": "패널존 효과 수정 (G3) — 레코드가 없을 때 생성"
+    },
+    {
+      "method": "PUT",
+      "path": "/db/LTOM",
+      "kind": "write",
+      "status": "verified",
+      "purpose": "하중→질량 변환 수정 (G3, 협의 #20)",
+      "verified_date": "2026-12-03",
+      "verified_version": "GEN NX (버전 기록 필요)",
+      "note": "vLC [DL×1] → [DL×1, LL2×0.25, LL3×1] → HTTP 200, 응답 = 수정된 레코드, 재조회 일치, 계획 밖 변경 없음 (run 20261203-120301)"
+    },
+    {
+      "method": "POST",
+      "path": "/db/LTOM",
+      "kind": "write",
+      "status": "candidate",
+      "purpose": "하중→질량 변환 수정 (G3, 협의 #20) — 레코드가 없을 때 생성"
+    },
+    {
+      "method": "PUT",
+      "path": "/db/DCON",
+      "kind": "write",
+      "status": "candidate",
+      "purpose": "RC 설계기준 수정 (G3)"
+    },
+    {
+      "method": "POST",
+      "path": "/db/DCON",
+      "kind": "write",
+      "status": "candidate",
+      "purpose": "RC 설계기준 수정 (G3) — 레코드가 없을 때 생성"
+    },
+    {
+      "method": "PUT",
+      "path": "/DESIGN/RC/KDS-41-20-2022/SRDF",
+      "kind": "write",
+      "status": "verified",
+      "purpose": "RC 강도감소계수 φ 수정 (G3)",
+      "verified_date": "2026-12-03",
+      "verified_version": "GEN NX (버전 기록 필요)",
+      "note": "진단기준 φ (1, 0.85, 0.8, 0.8) → HTTP 200, 응답 키 SRDFRC, 재조회 일치 (run 20261203-120301)"
+    },
+    {
+      "method": "POST",
+      "path": "/DESIGN/RC/KDS-41-20-2022/SRDF",
+      "kind": "write",
+      "status": "candidate",
+      "purpose": "RC 강도감소계수 φ 수정 (G3) — 레코드가 없을 때 생성"
+    },
+    {
+      "method": "POST",
+      "path": "/doc/EXPORTMXT",
+      "kind": "read",
+      "status": "verified",
+      "purpose": "모델을 MGT 파일로 내보내기 (모델 변경 없음). 본문 {\"Argument\": \"파일 경로\"} [공식 매뉴얼]. JSON API 없는 설정 조회용",
+      "verified_date": "2026-12-03",
+      "verified_version": "GEN NX (버전 기록 필요)",
+      "note": "본문 {\"Argument\": \"C:\\\\...\\\\model_export.mgt\"} → HTTP 200 {\"message\":\"MIDAS GEN NX command complete\"}, 0.24초, 406 KB, 블록 66개, cp949 인코딩. 유효강성·질량·φ 값이 API 조회와 일치 (run 20261203-121000)"
+    },
+    {
+      "method": "POST",
+      "path": "/doc/IMPORTMXT",
+      "kind": "write",
+      "status": "rejected",
+      "purpose": "MGT 파일 가져오기. 본문 {\"Argument\": \"파일 경로\"} [공식 매뉴얼]. 현재 모델 병합인지 새 모델 생성인지 미확인 → 복사본 모델에서만 시험",
+      "verified_date": "2026-12-03",
+      "verified_version": "GEN NX (버전 기록 필요)",
+      "note": "사용 금지. 블록 1개(유효강성 하중케이스 4줄)만 담은 MGT 를 가져오기 → 24~30초 뒤 MIDAS 세션 끊김 (\"알 수 없는 에러… 세션이 끊기지 않았습니다\"), 메시지창에 Masonry Infill Strut 할당 삭제 오류(요소 1130·1135·1136). 2회 재현 (run 20261203-122420, 20261203-122559). 현재 모델 병합(MGT Command Shell)과 다른 동작으로 판단"
     }
   ]
 }

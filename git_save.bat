@@ -14,7 +14,8 @@ echo [바뀐 파일]
 git status --short
 echo.
 set "MSG=%~1"
-if "%MSG%"=="" set /p MSG=무엇을 바꿨는지 한 줄로 적어 주세요: 
+if "%MSG%"=="" set /p MSG=무엇을 바꿨는지 한 줄로 적어 주세요 (그냥 Enter = 날짜로 저장): 
+if "%MSG%"=="" set "MSG=작업 저장 %DATE% %TIME:~0,5%"
 git add -A
 git commit -m "%MSG%"
 git remote get-url origin >nul 2>nul

@@ -50,17 +50,50 @@ run: 20261202-170751_midas_probe · 모델: 00_Pushover_Seismic_Loads.xlsm 대�
 | 엔드포인트 | 결과 | 비고 |
 | --- | --- | --- |
 | POST /db/EIGV | **확인** (12/3) | run 20261203-105704. 고유치 조건이 없는 모델에 생성 → HTTP 201, 재조회 전 필드 일치. 0.17초 |
-| PUT /db/EIGV | 미시험 | 본문 `{"Assign": {"1": {TYPE, iFREQ, bMINMAX, bSTRUM}}}` (GET 응답과 같은 구조) |
+| PUT /db/EIGV | **확인** (12/3) | run 20261203-110732. iFREQ 12→15 한 항목만 바뀌는 계획 → HTTP 200, 재조회 일치. 0.08초. 복원(15→12)도 HTTP 200·일치 (run 20261203-111513) | 본문 `{"Assign": {"1": {TYPE, iFREQ, bMINMAX, bSTRUM}}}` (GET 응답과 같은 구조) |
 | POST /db/SPFC | **확인** (12/3) | run 20261203-105704. 스펙트럼 함수(159점) 생성 → HTTP 201, 재조회 전 필드 일치. 0.11초 |
 | PUT /db/SPFC | 미시험 | GET 응답과 같은 구조. MGT 변환 결과가 실측 모델과 전 필드 일치(합성 1차 MGT 기준) |
 | POST /db/SPLC | **확인** (12/3) | run 20261203-110409. 하중케이스 4개 생성, 각 0.11~0.14초, 재조회 전 필드 일치 |
-| PUT /db/SPLC | 미시험 | MGT 변환 결과가 실측 모델과 전 필드 일치(실제 Spectrum.txt 기준) |
+| PUT /db/SPLC | **확인** (12/3) | run 20261203-111513 (복원). 하중케이스 4개 aUSEMODE 수정 → 각 HTTP 200, 0.08~0.12초, 재조회 일치 |
 
 - 실제 1차 Spectrum.txt(2026-12-03)가 변환기 시험용 재구성 파일과 바이트 단위로 동일 → 변환기 검증 완료 (tests/fixtures/mgt/Spectrum_stage1_real_20261203.txt)
 - 1차·2차 적용 후 모델의 EIGV·SPFC·SPLC 가 12/2 원래 모델(tests/fixtures/genx_20261202)과 전 필드 일치 → 지워졌던 해석 조건을 API 로 완전히 복원
 - 비어 있는 항목을 GET 하면 `{"message": ""}` 가 온다 (레코드 없음으로 처리)
 
+- **MIDAS 자동 변경(중요)**: EIGV iFREQ 를 12→15 로 올리자 MIDAS 가 스펙트럼 하중케이스 4개의 `aUSEMODE` 끝에 13~15 모드를 **bUSE=True** 로 스스로 추가했다 (run 20261203-110732 의 backup/after 비교). Rx_PO 처럼 지배모드 1개만 써야 하는 케이스가 조용히 바뀐다는 뜻. 대응: ① 적용 후 계획 밖 변경을 `side_effects` 로 보고하고 경고 `UNPLANNED_CHANGES` 를 낸다 ② P5 에서 Eigen 개수를 늘린 뒤에는 반드시 SPLC 를 다시 써서 사용 모드를 확정한다. 복원(15→12)은 EIGV 를 먼저 줄이고 SPLC 를 원래 12개 목록으로 덮어써 원상 복구됨
+- 쓰기 검증 범위 완료: 생성(POST) · 수정(PUT) · 복원. 남은 후보는 PUT /db/SPFC (스펙트럼 값이 바뀌는 경우에만 쓰임)
+
 검증 방법: `p3_apply_mgt.bat` (= `apply-mgt --interactive --verify-endpoints`). 적용 후 GET 재확인이 모두 통과하면 verified 로 바꾼다.
+
+## G3 기본값 (P3, 2026-12-03)
+
+조회 run 20261203-115304 (`p3_g3_probe.bat`). 6개 모두 HTTP 200.
+
+| 엔드포인트 | 조회 | 응답 키 | 이번 모델 값 | G3 기본값과 비교 |
+| --- | --- | --- | --- | --- |
+| /db/PZEF | **확인** | PZEF | OPT_OFFSET true, OFFS_FACTOR 0.5, OUTPUT_POSITION 2 | 같음 |
+| /db/LTOM | **확인** | LTOM | XY, 4종 모두 변환, GRAV 9806, DL×1 | 협의 #20 적용 시 LL2(창고)×0.25, LL3(영구설비)×1.0 추가 |
+| /db/DCON | **확인** | DCON | KDS 41 20 : 2022 | 같음 |
+| /DESIGN/RC/DRC | **확인** | DCON | /db/DCON 과 같은 내용 | — |
+| /DESIGN/RC/KDS-41-20-2022/DCO | **확인** | DCORC | SEISMIC_PROV false 등 | 기존 MGT "NO" 와 같음 (쓰기 대상 아님) |
+| /DESIGN/RC/KDS-41-20-2022/SRDF | **확인** | SRDFRC | φ 모두 1 | 내진기준과 같음 |
+
+- 유효강성 검토용 하중케이스(*SET-LOAD-CASE-FOR-CHECK-EFFECTIVE-STIFFNESS)는 공식 매뉴얼에 엔드포인트가 없음 → 계획에 직접 입력할 값으로 안내
+- 쓰기 결과 (run 20261203-120301, `p3_apply_g3.bat`, 진단기준 선택):
+  - PUT /db/LTOM **확인**: 질량 반영 하중 [DL×1] → [DL×1, LL2×0.25, LL3×1]. HTTP 200, 0.09초, 재조회 일치
+  - PUT /DESIGN/RC/KDS-41-20-2022/SRDF **확인**: φ (1,1,1,1) → (1, 0.85, 0.8, 0.8). HTTP 200, 0.12초, 재조회 일치
+  - 계획 밖 변경(side_effects) 없음. PZEF·DCON 은 이미 기본값이라 쓰지 않음 (PUT 미시험)
+- MGT 입출력: 공식 매뉴얼에 POST /doc/IMPORTMXT, /doc/EXPORTMXT 가 있음 (본문 {"Argument": "파일 경로"}).
+  협의 #8 의 "MGT 직접 실행 기능 확인 안 됨"을 정정. 내보내기로 유효강성 하중케이스를 읽는 시험부터 진행 (`p3_export_mgt.bat`).
+  가져오기가 현재 모델에 병합(MGT Command Shell 과 같음)인지 새 모델 생성인지는 복사본 모델에서 확인 후 사용
+- POST /doc/EXPORTMXT **확인** (run 20261203-121000): HTTP 200, 0.24초, 406 KB, 블록 66개, **cp949** 인코딩.
+  내보낸 값이 API 와 일치: LOADTOMASS "DL, 1, LL2, 0.25, LL3, 1", DGN-CONC φ 줄 "NO, 1, 1, 0.85, 0.8, 0.8 …"(진단기준),
+  유효강성 블록 "DL, 1 / LL, 0.25" → φ 대응(MGT 2~5번째 값 = SRDF PHI_T·C1·C2·V)도 실측으로 확인
+- POST /doc/IMPORTMXT **사용 금지 (rejected)**: 유효강성 블록 4줄만 담은 MGT(88바이트)를 가져오기 → 24~30초 뒤 MIDAS 세션 끊김
+  ("알 수 없는 에러가 발생하여 세션이 끊기지 않았습니다…"), 메시지창에 "Masonry Infill Strut 양단 절점이 … Assign Masonry Infill Strut
+  정보를 삭제합니다 (Element 1130·1135·1136)". 2회 재현 (run 20261203-122420, 122559). 오류가 기존 모델 요소를 가리키므로 현재 모델에 덧붙인 뒤
+  모델 재점검 과정에서 문제가 난 것으로 판단. 같은 모델에 MGT Command Shell 로 Spectrum.txt 를 실행할 때는 이 메시지가 전혀 나오지 않음(사용자 확인)
+  → API 가져오기는 Command Shell 과 다르게 동작 → 모델 손상 위험. 유효강성 하중케이스는 MIDAS 직접 입력 + `check-effstiff`(내보내기 비교)로 확인
 
 ## 남은 L0 시험
 
