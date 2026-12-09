@@ -24,15 +24,30 @@ MIDAS GEN NX 의 구조 설계 업무를 AI 가 수행하고 결과를 사용자
 | P5-1 | 엑셀 연결: 시트 배치를 API 데이터로 재현, 엑셀 판정 = Python 판정 (실측 일치) | 완료 |
 | P5-2 | 전체 흐름 `seismic run` (혼합 승인) | 완료 — 실측 run 20261203-154413 (Eigen 12, 질량 100%, 고차모드 없음 → 비선형정적, 엑셀 = Python) |
 | P5-3 | 기존 프로그램 결과와 동등성(L4) 비교 | 완료 — 같은 모델에서 기존 프로그램 결과와 동일 (2026-12-03 사용자 확인, run 20261203-154413) |
-| P6 | bat 메뉴 통합, GUI, Claude Code 시험 | 진행 중 — GUI(`p6_gui.bat`)·메뉴(`lcs_menu.bat`)·`excel set-input` 코드 완료, 사용자 화면 시험 전. 에이전트 승인 실행은 P5 에서 이미 1회 성공(run 20261203-154413) |
+| P6 | bat 메뉴 통합, GUI, Claude Code 시험 | 완료 — GUI(`p6_gui.bat`)·메뉴(`lcs_menu.bat`)·`excel set-input`. 사용자 GUI 사용(전체 실행 run 20261203-170306). 에이전트 승인 실행은 P5 에서 1회 성공(run 20261203-154413) |
+| **1차 완료** | **지진하중 입력 프로그램** | **2026-12-09 사용자 확인: 완성** |
 | 이후 | 푸시오버 하중(#16), 선형동적절차 적용조건(#19), C:\midas_auto 01~04 이전 | 대기 |
 
 ## 3. 다음 할 일 (순서대로)
 
-1. P6 GUI 사용자 시험: `p6_gui.bat` → [엑셀에서 읽기] 값 확인 → [입력 저장] → [1. 접속 확인] → 필요 시 [4. 지진하중 전체 실행]. 결과를 보고 다듬기
-2. 푸시오버 하중(#16): 원본은 `legacy/vba/Module2.bas` (기준 파일 C:\midas_auto\xlsx\Pushover_Seismic_Loads.xlsm 에서 내보냄, *LOADCOMB 포함). 입력 셀은 고차모드!L10~M13·L14~L17·P17·Q17 (decisions.md).
+**큰 방향 (2026-12-09 사용자)**: 보조 프로그램을 여러 개 만들고, 최종적으로 하나의 프로그램으로 통합한다.
+1차 지진하중 입력 프로그램은 완성. 통합을 위해 보조 프로그램마다 같은 틀을 따른다:
+- 업무 로직: `lcs/workflows/<업무>/` (공학 판정은 기존 VBA·Python 결과와 대조 검증)
+- 명령: `python -m lcs <업무> ...` (CLI 그룹 하나, 같은 JSON 출력·runs 기록·계획→승인 규칙)
+- 화면: `lcs/gui.py` 에 업무별 탭/구역으로 추가 (지금은 지진하중 화면 하나). 버튼 = 승인(#24)
+- MIDAS 접속·쓰기·엑셀은 공통 모듈(`lcs/midas`, `lcs/excel`) 재사용. 화면 자동조작은 API 가 없을 때만, registry 규칙 따름
+
+다음 보조 프로그램 후보 (사용자가 순서 결정):
+1. 푸시오버 하중(#16): 원본 `legacy/vba/Module2.bas` (기준 파일 C:\midas_auto\xlsx\Pushover_Seismic_Loads.xlsm, *LOADCOMB 포함). 입력 셀 고차모드!L10~M13·L14~L17·P17·Q17.
    협의 필요: SEIS 파라미터 고정값, PUSHOVER-CTRL `DL,1 / LL,0.25` 고정(#21 과 다름), 층하중 조합 3 방식의 기본값
-3. GitHub 반영: `git_save.bat` (2026-12-03 현재 로컬 main 이 GitHub 보다 앞섬)
+2. C:\midas_auto 기존 프로그램 (00 launcher.py 가 묶어 실행, 모두 화면 자동조작 기반 → API 이전 대상):
+   - 01 Pushover_Performance_Point_Formation.py (2304줄) + xlsx\Performance.xlsx — 푸시오버 성능점
+   - 02 Story_Member_Performance.py (928줄) + xlsx\Story_Member_Performance.xlsm — 층별 부재 성능
+   - 03 Story_Drift_Ratio_Performance.py (423줄) + xlsx\Story_Drift_Ratio_Performance.xlsm — 층간변위비 성능
+   - 04 Pushover_Reaction.py (1218줄) + xlsx\Pushover_Reaction.xlsm — 푸시오버 반력(기초)
+3. 선형동적절차 적용조건(#19)
+4. GitHub 반영: `git_save.bat` (로컬 main 이 GitHub 보다 앞섬)
+5. 단위시험 간헐 실패 1건 원인 확인 (2026-12-03, 30여 회 중 2회, 재현 안 됨)
 
 참고 (Command Shell): 버튼을 못 찾으면 `gui_fail.png` 를 보고 `lcs/midas/gui_png/` 이미지를 현재 화면에서 다시 캡처한다.
 
