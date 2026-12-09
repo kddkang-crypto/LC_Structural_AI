@@ -6,7 +6,24 @@ echo  LC_Structural_AI  변경 내용 저장 (Git 기록 + GitHub 업로드)
 echo ============================================
 echo.
 for /f "delims=" %%i in ('git status --porcelain') do goto :has_changes
-echo 바뀐 내용이 없습니다.
+echo 바뀐 파일은 없습니다.
+git remote get-url origin >nul 2>nul
+if errorlevel 1 goto :no_push
+set "AHEAD=0"
+for /f %%n in ('git rev-list --count @{u}..HEAD 2^>nul') do set "AHEAD=%%n"
+if "%AHEAD%"=="0" (
+    echo GitHub 에도 모두 올라가 있습니다.
+    goto :done
+)
+echo GitHub 에 아직 올리지 않은 기록 %AHEAD%개를 올립니다.
+git push
+goto :done
+:no_push
+echo GitHub 연결(origin)이 없어 올리지 않습니다.
+:done
+echo.
+git log --oneline -5
+echo.
 pause
 exit /b 0
 :has_changes
