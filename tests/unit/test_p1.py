@@ -1268,3 +1268,12 @@ class GuiAutoContinueTests(unittest.TestCase):
         self.assertTrue(gui.auto_continue({"existing_differs": [{"target": "SPLC"}]}))
         self.assertFalse(gui.auto_continue({"diffs": [1]}))           # 엑셀≠Python 판정
         self.assertFalse(gui.auto_continue({"side_effects": [1]}))    # 계획 밖 변경
+
+
+class EigenNotAskedTests(unittest.TestCase):
+    def test_eigen_change_not_asked(self):
+        from lcs.workflows.seismic_loads import run as R
+        st = [{"target": "EIGV", "action": "수정", "name": "LANCZOS 50개"},
+              {"target": "SPFC", "action": "수정", "name": "KDS"}]
+        self.assertEqual([d["target"] for d in R.stage1_ask_differs(st)], ["SPFC"])
+        self.assertEqual(R.stage1_ask_differs(st[:1]), [])

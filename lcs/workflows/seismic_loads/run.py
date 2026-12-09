@@ -58,6 +58,11 @@ def _g3_check(client: MidasClient, criteria: str) -> list[dict]:
     return out
 
 
+def stage1_ask_differs(stage1: list[dict]) -> list[dict]:
+    """실행 전 묻는 기존 값 차이: 고유치 개수(EIGV)는 제외 (협의 #28)."""
+    return [d for d in model_write.existing_differs(stage1) if d.get("target") != "EIGV"]
+
+
 def make_plan(client: MidasClient, log: RunLog, workbook: str, eigen: int | None = None) -> dict:
     st = connection.status(client)
     wb = SeismicWorkbook(workbook)
@@ -89,11 +94,12 @@ def make_plan(client: MidasClient, log: RunLog, workbook: str, eigen: int | None
     except LcsError as e:
         warnings.append({"code": "EFFSTIFF_CHECK_FAILED", "message": str(e)})
     stage1 = [model_write._op_summary(o) for o in ops]
-    differs = model_write.existing_differs(stage1)
+    # 고유치 개수(EIGV)는 질량참여율로 프로그램이 정하는 값이라 묻지 않는다 (협의 #28). 스펙트럼 함수 등만 묻는다
+    differs = stage1_ask_differs(stage1)
     if differs:
         warnings.insert(0, {"code": "EXISTING_DIFFERS",
                             "message": "모델에 이미 입력된 값과 다른 항목이 있습니다 (" + ", ".join(f"{d['target']} {d['name']}" for d in differs)
-                                       + "). 현재 → 변경을 확인하세요. 2차 하중케이스도 기존 값과 다르면 실행 중에 묻습니다 (협의 #26)"})
+                                       + "). 현재 → 변경을 확인하세요. 협의 #26"})
     if inputs.get("fv80") and str(inputs.get("site")).upper() != "S4":
         warnings.append({"code": "FV80_NOT_S4", "message": "Fv 80% 는 S4 지반에만 적용합니다 (협의 #3). 엑셀 E6 확인"})
 
