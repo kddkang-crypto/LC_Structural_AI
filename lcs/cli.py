@@ -207,7 +207,8 @@ def _finish_write_plan(args, env, code, verifying, step):
     view = {k: v for k, v in plan.items() if k != "ops"}
     env["data"]["plan"] = view
     if plan["no_change"]:
-        env["data"]["message"] = "모델이 이미 원하는 상태입니다. 바꿀 항목이 없습니다."
+        env["data"]["message"] = ("기본값이 이미 입력되어 있습니다. 바꿀 항목이 없습니다." if args.cmd == "apply-g3"
+                                  else "모델이 이미 원하는 상태입니다. 바꿀 항목이 없습니다.")
         return env, EXIT_OK
     if not args.interactive:
         env["status"] = "needs_approval"
@@ -249,7 +250,10 @@ def _cmd_effstiff(args, step):
         return env, code
     plan = env["data"]["plan"]
     if plan["no_change"]:
-        env["data"]["message"] = "모델이 이미 원하는 상태입니다. 바꿀 항목이 없습니다."
+        # 입력하지 않으므로 화면 자동조작 안내(GUI_AUTOMATION)는 빼고, 이미 입력되어 있다는 것만 알린다
+        plan["warnings"] = [w for w in plan.get("warnings", []) if w.get("code") != "GUI_AUTOMATION"]
+        cur = " / ".join(plan.get("current_lines") or [])
+        env["data"]["message"] = f"유효강성 하중케이스가 이미 입력되어 있습니다 ({cur}). 바꿀 항목이 없습니다."
         return env, EXIT_OK
     if not args.interactive:
         env["status"] = "needs_approval"

@@ -46,7 +46,8 @@ def result_message(env: dict) -> str | None:
     if status == "cancelled":
         return "취소했습니다. 모델은 바뀌지 않았습니다."
     if step in ("midas apply-g3", "midas apply-effstiff") and plan.get("no_change"):
-        msg = "바꿀 항목이 없습니다. 모델에 이미 규칙대로 들어 있어 입력하지 않았습니다."
+        what = "유효강성 하중케이스가" if step == "midas apply-effstiff" else "기본값이"
+        msg = f"{what} 이미 입력되어 있습니다."
         if plan.get("current_lines"):
             msg += "\n\n현재 값:\n" + "\n".join(plan["current_lines"])
         return msg
@@ -86,6 +87,8 @@ def summarize(env: dict, limit: int = 20000) -> str:
             lines.append(f"{key}: {data[key]}")
     for w in (env.get("warnings") or []) + ((data.get("plan") or {}).get("warnings") or []):
         lines.append(f"경고 {w.get('code', '')}: {w.get('message', w)}" if isinstance(w, dict) else f"경고: {w}")
+    if (data.get("plan") or {}).get("no_change"):  # 이미 입력됨: 계획 내용은 생략
+        return "\n".join(lines)
     body = data.get("plan", data)
     if isinstance(body, dict):
         body = {k: v for k, v in body.items() if k not in BIG_KEYS}

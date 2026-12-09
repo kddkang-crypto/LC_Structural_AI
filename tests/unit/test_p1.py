@@ -681,6 +681,8 @@ class ModelWriteTests(unittest.TestCase):
         code, env = self._run(["midas", "apply-effstiff"])
         self.assertEqual(code, 0, env)
         self.assertTrue(env["data"]["plan"]["no_change"])
+        self.assertIn("이미 입력되어 있습니다", env["data"]["message"])
+        self.assertNotIn("GUI_AUTOMATION", [w["code"] for w in env["data"]["plan"]["warnings"]])  # 입력 안 하므로 안내 없음
         # 복원 계획: 백업 값으로
         code, env = self._run(["midas", "apply-effstiff", "--restore-from", apply_run])
         self.assertEqual(env["data"]["plan"]["desired_lines"], ["DL, 1", "LL, 0.25"])
@@ -1145,7 +1147,7 @@ class P6Tests(unittest.TestCase):
         self.assertEqual(gui._fmt_num(12.0), "12")
         nc = {"status": "ok", "step": "midas apply-effstiff",
               "data": {"plan": {"no_change": True, "current_lines": ["DL, 1", "LL, 0.25"]}}}
-        self.assertIn("바꿀 항목이 없습니다", gui.result_message(nc))
+        self.assertIn("유효강성 하중케이스가 이미 입력되어 있습니다", gui.result_message(nc))
         self.assertIn("LL, 0.25", gui.result_message(nc))
         self.assertIn("취소", gui.result_message({"status": "cancelled", "step": "midas apply-g3", "data": {}}))
         self.assertIn("비선형정적절차", gui.result_message({"status": "ok", "step": "seismic run",
