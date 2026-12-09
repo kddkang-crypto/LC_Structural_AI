@@ -74,6 +74,12 @@ def _short(v, limit: int = 200) -> str:
     return s if len(s) <= limit else s[:limit] + " …"
 
 
+def auto_continue(detail: dict) -> bool:
+    """GUI 에서 묻지 않고 진행할 실행 중 질문: Eigen 재시도·2차 하중케이스 덮어쓰기 (협의 #27).
+    엑셀≠Python 판정 차이, 계획 밖 모델 변경은 이상 상황이라 계속 묻는다."""
+    return bool(detail.get("existing_differs") or "next_eigen" in detail)
+
+
 def format_differs(differs: list[dict]) -> str:
     """existing_differs → '항목 / 필드: 현재 → 변경' 목록 (기존 값과 다름 확인창용)."""
     out = []
@@ -223,11 +229,13 @@ class App:
         return True
 
     def ask(self, question: str, detail: dict) -> bool:
-        if detail.get("existing_differs"):  # 2차 하중케이스가 기존 값과 다름 (#26)
-            return bool(self._on_ui(lambda: self._dialog(
-                "기존 값과 다름", question, format_differs(detail["existing_differs"]),
-                ok_text="입력값으로 바꾸기", cancel_text="멈춤")))
-        text =json.dumps(detail, ensure_ascii=False, indent=2, default=str)[:20000]
+        # 실행 중 모델 수정(Eigen 재시도, 2차 하중케이스 덮어쓰기)은 묻지 않고 진행하고 로그만 남긴다 (협의 #27)
+        if auto_continue(detail):
+            body = (format_differs(detail["existing_differs"]) if detail.get("existing_differs")
+                    else json.dumps(detail, ensure_ascii=False, default=str))
+            self._ui_queue.put(lambda: self.write(f"[자동 진행] {question}\n{body}\n"))
+            return True
+        text = json.dumps(detail, ensure_ascii=False, indent=2, default=str)[:20000]
         return bool(self._on_ui(lambda: self._dialog("실행 중 질문", question + "\n계속할까요?", text)))
 
     def _dialog(self, title: str, question: str, body: str, ok_text: str = "계속", cancel_text: str = "멈춤") -> bool:

@@ -1259,3 +1259,12 @@ class FuncSummaryTests(unittest.TestCase):
         self.assertIn("4점, 최대 0.4100", sa)
         self.assertIn("T≈1초 0.1700", sa)
         self.assertEqual(_func_summary([]), "없음")
+
+
+class GuiAutoContinueTests(unittest.TestCase):
+    def test_auto_continue_rules(self):
+        from lcs import gui
+        self.assertTrue(gui.auto_continue({"current_eigen": 12, "next_eigen": 50}))
+        self.assertTrue(gui.auto_continue({"existing_differs": [{"target": "SPLC"}]}))
+        self.assertFalse(gui.auto_continue({"diffs": [1]}))           # 엑셀≠Python 판정
+        self.assertFalse(gui.auto_continue({"side_effects": [1]}))    # 계획 밖 변경
