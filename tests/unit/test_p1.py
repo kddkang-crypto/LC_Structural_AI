@@ -1277,3 +1277,74 @@ class EigenNotAskedTests(unittest.TestCase):
               {"target": "SPFC", "action": "수정", "name": "KDS"}]
         self.assertEqual([d["target"] for d in R.stage1_ask_differs(st)], ["SPFC"])
         self.assertEqual(R.stage1_ask_differs(st[:1]), [])
+
+
+class SnowLoadTests(unittest.TestCase):
+    """KDS 41 12 00 4장 손계산 대조."""
+    def calc(self, **kw):
+        from lcs.workflows.snow_load.calc import calculate
+        return calculate(kw)
+
+    def test_flat_minimum_and_rain(self):
+        r = self.calc(sg=0.5, exposure="C", heated=True, importance="2", roof="flat")
+        self.assertAlmostEqual(r["sf"], 0.35)              # 0.7·1.0·1.0·1.0·0.5
+        self.assertEqual(r["rain"], 0.25)                   # 4.7.1 Sg ≤ 1.0, 평지붕
+        self.assertEqual(r["min"], 1.0)                     # Is·Sg 0.5 < 지붕 활하중 1.0 → 1.0
+        self.assertEqual(r["balanced"], 1.0)
+        r = self.calc(sg=2.0, importance="1", roof="flat")
+        self.assertAlmostEqual(r["min"], 1.1)               # Sg > 1.0 → 1.0·Is
+        self.assertEqual(r["rain"], 0.0)
+
+    def test_gable_unbalanced_and_slope_factor(self):
+        r = self.calc(sg=2.0, exposure="B", heated=False, importance="1", roof="gable", slope=20)
+        self.assertAlmostEqual(r["sf"], 0.7 * 0.9 * 1.2 * 1.1 * 2.0, places=4)
+        self.assertEqual(r["cs"], 1.0)
+        self.assertIsNone(r["min"])                         # 15° 초과: 완경사 최소설하중 없음
+        self.assertAlmostEqual(r["unbalanced"]["leeward"], round(1.5 * r["ss"] / 0.9, 4), places=3)
+        r = self.calc(sg=2.0, heated=False, roof="gable", slope=50, slippery=True)
+        self.assertAlmostEqual(r["cs"], round(20 / 55, 4))  # 비난방·미끄러움: 15°~70° 직선
+        r = self.calc(sg=2.0, roof="gable", slope=12)
+        self.assertIsNone(r["unbalanced"])                  # 15° 이하: 불균형 없음
+        from lcs.workflows.snow_load.calc import slope_factor
+        self.assertEqual(slope_factor(30, True, False), 1.0)
+        self.assertAlmostEqual(slope_factor(50, True, False), 0.5)
+        self.assertAlmostEqual(slope_factor(35, True, True), 0.5)
+
+    def test_drift_and_adjacent(self):
+        r = self.calc(sg=1.0, roof="flat", drift={"upper_length": 30, "height_diff": 3})
+        d = r["drift"]
+        hd = 0.42 * 30 ** (1 / 3) * 1.48 ** 0.25 - 0.46
+        self.assertAlmostEqual(r["gamma"], 2.63)
+        self.assertAlmostEqual(d["hd"], round(hd, 4))
+        self.assertAlmostEqual(d["w"], round(4 * hd, 4))
+        self.assertAlmostEqual(d["pd"], round(hd * 2.63, 4))
+        r2 = self.calc(sg=1.0, roof="flat", drift={"upper_length": 30, "height_diff": 3, "separation": 3})
+        self.assertAlmostEqual(r2["drift"]["pd"], round(hd * 2.63 * 0.5, 4))
+        r3 = self.calc(sg=1.0, roof="flat", drift={"upper_length": 30, "height_diff": 3, "separation": 6})
+        self.assertFalse(r3["drift"]["applied"])
+        r4 = self.calc(sg=1.0, roof="flat", drift={"upper_length": 30, "height_diff": 0.4})
+        self.assertFalse(r4["drift"]["applied"])            # hc/hb < 0.2
+        p = self.calc(sg=1.0, roof="flat", parapet={"height": 1.5, "lu": 40})["parapet"]
+        self.assertAlmostEqual(p["hd"], round(0.5 * (0.42 * 15 ** (1 / 3) * 1.48 ** 0.25 - 0.46), 4))
+
+    def test_mountain_and_errors(self):
+        from lcs.workflows.snow_load.calc import calculate, SnowInputError
+        self.assertEqual(self.calc(sg=2.0, mountain=True)["sg"], 3.0)
+        self.assertEqual(self.calc(sg=0.3)["sg"], 0.5)
+        with self.assertRaises(SnowInputError):
+            calculate({"sg": 1.0, "exposure": "F"})
+
+    def test_cli_and_gui_args(self):
+        import contextlib, io, tempfile
+        from lcs import gui
+        argv = gui.snow_args({"sg": "1.2", "roof": "경사", "slope": "25", "heated": "비난방", "importance": "1",
+                              "exposure": "B", "drift_lu": "", "mountain": False})
+        self.assertEqual(argv[:4], ["snow", "calc", "--sg", "1.2"])
+        self.assertIn("--unheated", argv)
+        self.assertIn("gable", argv)
+        with self.assertRaises(ValueError):
+            gui.snow_args({"sg": "abc"})
+        env, code = cli.run(argv)
+        self.assertEqual(code, 0, env)
+        self.assertIn("평지붕설하중 Sf", env["data"]["report"])
+        self.assertIn("설하중", gui.summarize(env))

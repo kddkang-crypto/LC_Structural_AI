@@ -371,6 +371,37 @@ def _cmd_excel(args, step):
     raise ExcelError(f"알 수 없는 명령: {args.cmd}", {})
 
 
+def snow_inputs(args) -> dict:
+    """snow calc 인자 → calc.calculate 입력."""
+    inp = {"sg": args.sg, "mountain": args.mountain, "exposure": args.exposure, "deciduous": args.deciduous,
+           "heated": not args.unheated, "importance": args.importance, "roof": args.roof, "slope": args.slope,
+           "eave_slope": args.eave_slope, "slippery": args.slippery, "eave_to_ridge": args.eave_to_ridge,
+           "roof_live": args.roof_live, "valley_rise": args.valley_rise}
+    if args.drift_lu is not None or args.drift_height is not None:
+        inp["drift"] = {"upper_length": args.drift_lu, "height_diff": args.drift_height,
+                        "low_length": args.drift_low_length, "separation": args.drift_separation}
+    if args.parapet_height is not None or args.parapet_lu is not None:
+        inp["parapet"] = {"height": args.parapet_height, "lu": args.parapet_lu}
+    if args.sliding_slope is not None or args.sliding_width is not None:
+        inp["sliding"] = {"upper_slope": args.sliding_slope, "upper_width": args.sliding_width,
+                          "separation": args.sliding_separation, "upper_heated": not args.unheated}
+    return inp
+
+
+def _cmd_snow(args, step):
+    from lcs.workflows.snow_load import calc as snow
+
+    def _calc(log):
+        r = snow.calculate(snow_inputs(args))
+        md = snow.to_markdown(r)
+        log.write_json("snow.json", r)
+        (log.dir / "snow.md").write_text(md, encoding="utf-8")
+        summary = {k: r[k] for k in ("roof_text", "sg", "ce", "ct", "is", "cs", "sf", "ss", "rain", "min", "balanced",
+                                     "unbalanced", "partial", "overhang", "gamma", "drift", "parapet", "sliding")}
+        return {"summary": summary, "notes": r["notes"], "report": md, "report_file": str(log.dir / "snow.md")}
+    return _run_local(step, _calc)
+
+
 def _save_early_failure(step: str, env: dict) -> None:
     """run 폴더를 만들기 전에 실패한 경우(설정 오류 등)에도 기록을 남긴다."""
     if env.get("run_dir"):
@@ -486,12 +517,41 @@ def run(argv=None) -> tuple[dict, int]:
     gr2.add_argument("--approve", metavar="PLAN_ID", help="승인된 계획으로 실행 (질문이 생기면 멈춤)")
     gr2.add_argument("--interactive", action="store_true", help="콘솔에서 계획 승인과 중간 질문에 Y/N 으로 답하며 실행")
 
+    pn = sub.add_parser("snow", help="설하중 업무 (KDS 41 12 00 4장, MIDAS 변경 없음)")
+    pn_sub = pn.add_subparsers(dest="cmd", required=True)
+    pc2 = pn_sub.add_parser("calc", help="기본지상설하중 Sg 로 평지붕·경사·불균형·몰림적설 설하중 계산 (계산만)")
+    pc2.add_argument("--sg", type=float, required=True, metavar="kN/m2", help="기본지상설하중 (MIDAS Ground Snow Load Map)")
+    pc2.add_argument("--mountain", action="store_true", help="고지대·산간 (Sg ≤ 3.0 이면 1.5배, 4.2.1)")
+    pc2.add_argument("--exposure", choices=list("ABCDE"), default="C", help="노출계수 구분 (표 4.3-1, 기본 C)")
+    pc2.add_argument("--deciduous", action="store_true", help="낙엽수 장애물: Ce − 0.1")
+    pc2.add_argument("--unheated", action="store_true", help="비난방구조물 (Ct 1.2). 기본 난방 1.0")
+    pc2.add_argument("--importance", choices=["특", "1", "2", "3"], default="2", help="중요도 (기본 2)")
+    pc2.add_argument("--roof", choices=["flat", "gable", "curved", "sawtooth"], default="flat",
+                     help="평지붕/경사(박공)/곡면/톱날(연속 절판·원통)")
+    pc2.add_argument("--slope", type=float, default=0.0, metavar="도", help="지붕 경사 (곡면은 처마~꼭대기 등가경사)")
+    pc2.add_argument("--eave-slope", type=float, metavar="도", help="곡면지붕 처마 접선경사")
+    pc2.add_argument("--slippery", action="store_true", help="미끄러지기 쉬운 지붕 표면")
+    pc2.add_argument("--eave-to-ridge", type=float, metavar="m", help="처마~용마루 수평거리 W (비 추가하중 판정)")
+    pc2.add_argument("--roof-live", type=float, default=1.0, metavar="kN/m2", help="점유·사용하지 않는 지붕 활하중 (기본 1.0)")
+    pc2.add_argument("--valley-rise", type=float, metavar="m", help="톱날 지붕 지붕골~지붕마루 높이차")
+    pc2.add_argument("--drift-lu", type=float, metavar="m", help="몰림적설: 높은쪽(바람 위쪽) 지붕 길이 lu")
+    pc2.add_argument("--drift-height", type=float, metavar="m", help="몰림적설: 낮은 지붕면~높은 지붕면 높이차")
+    pc2.add_argument("--drift-low-length", type=float, metavar="m", help="몰림적설: 낮은쪽 지붕 길이 (폭 w 상한)")
+    pc2.add_argument("--drift-separation", type=float, default=0.0, metavar="m", help="인접 구조물 수평거리 s (같은 건물이면 0)")
+    pc2.add_argument("--parapet-height", type=float, metavar="m", help="파라펫·수직돌출부 높이")
+    pc2.add_argument("--parapet-lu", type=float, metavar="m", help="파라펫: 돌출부~지붕모서리 최대 거리 (15m 상한)")
+    pc2.add_argument("--sliding-slope", type=float, metavar="도", help="흘러내림: 높은쪽 지붕 경사")
+    pc2.add_argument("--sliding-width", type=float, metavar="m", help="흘러내림: 높은쪽 지붕 수평 폭")
+    pc2.add_argument("--sliding-separation", type=float, default=0.0, metavar="m", help="흘러내림: 수평 이격거리")
+
     args = p.parse_args(argv)
     step = f"{args.group} {args.cmd}"
 
     try:
         if args.group == "excel":
             env, code = _cmd_excel(args, step)
+        elif args.group == "snow":
+            env, code = _cmd_snow(args, step)
         elif args.group == "seismic" and args.cmd == "run":
             env, code = _cmd_seismic_run(args, step)
         elif args.group == "seismic" and args.cmd == "check":

@@ -69,6 +69,64 @@ def result_message(env: dict) -> str | None:
     return None
 
 
+SNOW_FIELDS = [  # key, 라벨, 종류, 기본값
+    ("sg", "기본지상설하중 Sg (kN/m²)", "entry", ""),
+    ("mountain", "고지대·산간 (×1.5)", "check", False),
+    ("exposure", "노출계수 구분", ["A", "B", "C", "D", "E"], "C"),
+    ("deciduous", "낙엽수 장애물 (Ce −0.1)", "check", False),
+    ("heated", "난방 상태", ["난방", "비난방"], "난방"),
+    ("importance", "중요도", ["특", "1", "2", "3"], "2"),
+    ("roof", "지붕 형식", ["평지붕", "경사", "곡면", "톱날"], "평지붕"),
+    ("slope", "지붕 경사 (°)", "entry", "0"),
+    ("slippery", "미끄러운 표면", "check", False),
+    ("eave_slope", "곡면: 처마 접선경사 (°)", "entry", ""),
+    ("eave_to_ridge", "처마~용마루 수평거리 W (m)", "entry", ""),
+    ("valley_rise", "톱날: 골~마루 높이차 (m)", "entry", ""),
+    ("drift_lu", "몰림: 높은쪽 지붕 길이 lu (m)", "entry", ""),
+    ("drift_height", "몰림: 지붕 높이차 (m)", "entry", ""),
+    ("drift_low_length", "몰림: 낮은쪽 지붕 길이 (m)", "entry", ""),
+    ("drift_separation", "몰림: 인접 수평거리 s (m)", "entry", "0"),
+    ("parapet_height", "파라펫 높이 (m)", "entry", ""),
+    ("parapet_lu", "파라펫 lu (m, ≤15)", "entry", ""),
+    ("sliding_slope", "흘러내림: 높은쪽 경사 (°)", "entry", ""),
+    ("sliding_width", "흘러내림: 높은쪽 폭 (m)", "entry", ""),
+    ("sliding_separation", "흘러내림: 이격거리 (m)", "entry", "0"),
+    ("roof_live", "지붕 활하중 (kN/m²)", "entry", "1.0"),
+]
+SNOW_SPLIT = 11
+ROOF_KEY = {"평지붕": "flat", "경사": "gable", "곡면": "curved", "톱날": "sawtooth"}
+
+
+def snow_args(v: dict) -> list[str]:
+    """설하중 탭 입력 → `snow calc` 인자. 숫자 칸 검사 (ValueError)."""
+    def num(key, label):
+        s = str(v.get(key) or "").strip()
+        if not s:
+            return None
+        try:
+            return float(s)
+        except ValueError:
+            raise ValueError(f"{label}: 숫자를 넣으세요 ('{s}')")
+    labels = {k: lab for k, lab, _, _ in SNOW_FIELDS}
+    sg = num("sg", labels["sg"])
+    if sg is None:
+        raise ValueError("기본지상설하중 Sg 를 넣으세요")
+    argv = ["snow", "calc", "--sg", f"{sg:g}", "--exposure", v.get("exposure") or "C",
+            "--importance", v.get("importance") or "2", "--roof", ROOF_KEY.get(v.get("roof"), "flat")]
+    for key in ("mountain", "deciduous", "slippery"):
+        if v.get(key):
+            argv.append("--" + key)
+    if v.get("heated") == "비난방":
+        argv.append("--unheated")
+    for key in ("slope", "eave_slope", "eave_to_ridge", "valley_rise", "drift_lu", "drift_height", "drift_low_length",
+                "drift_separation", "parapet_height", "parapet_lu", "sliding_slope", "sliding_width",
+                "sliding_separation", "roof_live"):
+        x = num(key, labels[key])
+        if x is not None:
+            argv += ["--" + key.replace("_", "-"), f"{x:g}"]
+    return argv
+
+
 def _short(v, limit: int = 200) -> str:
     s = v if isinstance(v, str) else json.dumps(v, ensure_ascii=False, default=str)
     return s if len(s) <= limit else s[:limit] + " …"
@@ -113,6 +171,10 @@ def summarize(env: dict, limit: int = 20000) -> str:
         lines.append(f"경고 {w.get('code', '')}: {w.get('message', w)}" if isinstance(w, dict) else f"경고: {w}")
     if (data.get("plan") or {}).get("no_change"):  # 이미 입력됨: 계획 내용은 생략
         return "\n".join(lines)
+    if data.get("report"):  # 계산서 (설하중 등)
+        lines.append(data["report"])
+        lines.append(f"기록: {data.get('report_file') or env.get('run_dir')}")
+        return "\n".join(lines)
     body = data.get("plan", data)
     if isinstance(body, dict):
         body = {k: v for k, v in body.items() if k not in BIG_KEYS}
@@ -124,7 +186,7 @@ def summarize(env: dict, limit: int = 20000) -> str:
 class App:
     def __init__(self, root: tk.Tk):
         self.root = root
-        root.title("LC_Structural_AI 지진하중")
+        root.title("LC_Structural_AI 지진하중 · 설하중")
         self.vars: dict[str, tk.Variable] = {}
         self.buttons: list[tk.Button] = []
         self.busy = False
@@ -137,7 +199,14 @@ class App:
     def _build(self):
         main = ttk.Frame(self.root, padding=12)
         main.pack(fill="both", expand=True)
-        form = ttk.LabelFrame(main, text=f"입력값 (엑셀 {WORKBOOK} 지진하중 시트)", padding=8)
+        nb = ttk.Notebook(main)
+        nb.grid(row=0, column=0, sticky="nsew")
+        seis = ttk.Frame(nb, padding=4)
+        nb.add(seis, text="지진하중")
+        snow = ttk.Frame(nb, padding=4)
+        nb.add(snow, text="설하중")
+        self._build_snow(snow)
+        form = ttk.LabelFrame(seis, text=f"입력값 (엑셀 {WORKBOOK} 지진하중 시트)", padding=8)
         form.grid(row=0, column=0, sticky="nsew")
         for i, (key, label, kind) in enumerate(FIELDS):
             ttk.Label(form, text=label, width=16).grid(row=i, column=0, sticky="w", pady=2)
@@ -165,7 +234,7 @@ class App:
         self._btn(bar, "엑셀에서 읽기", self.load_inputs)
         self._btn(bar, "입력 저장", self.save_inputs)
 
-        acts = ttk.LabelFrame(main, text="MIDAS 작업 (버튼을 누르면 바로 적용. 적용 전 백업·적용 후 재확인)", padding=8)
+        acts = ttk.LabelFrame(seis, text="MIDAS 작업 (버튼을 누르면 바로 적용. 적용 전 백업·적용 후 재확인)", padding=8)
         acts.grid(row=1, column=0, sticky="ew", pady=8)
         self._btn(acts, "1. 접속 확인", lambda: self.start(["midas", "status"]))
         self._btn(acts, "2. 기본값 입력", self.apply_g3)
@@ -175,7 +244,7 @@ class App:
         self._btn(acts, "결과 폴더 열기", self.open_run_dir, track=False)
 
         self.log = scrolledtext.ScrolledText(main, width=100, height=22, font=("Consolas", 9))
-        self.log.grid(row=2, column=0, sticky="nsew")
+        self.log.grid(row=2, column=0, sticky="nsew", pady=(8, 0))
         main.rowconfigure(2, weight=1)
         main.columnconfigure(0, weight=1)
         self.status = tk.StringVar(value="준비")
@@ -183,6 +252,55 @@ class App:
         ttk.Label(main, foreground="#555",
                   text="기본값 = 패널존(0.5, 2) · 하중→질량 · RC 설계기준(KDS 41 20:2022) · 강도감소계수 φ.   "
                        "유효강성 하중케이스 = 1.0D + 0.25L (+0.2S)").grid(row=4, column=0, sticky="w")
+
+    def _build_snow(self, tab):
+        """설하중 탭: KDS 41 12 00 4장. 계산만 (MIDAS 변경 없음)."""
+        form = ttk.LabelFrame(tab, text="설하중 입력 (KDS 41 12 00 4장 · Sg 는 MIDAS Ground Snow Load Map 에서)", padding=8)
+        form.grid(row=0, column=0, sticky="nsew")
+        self.snow: dict[str, tk.Variable] = {}
+        for i, (key, label, kind, default) in enumerate(SNOW_FIELDS):
+            col, row = (0, i) if i < SNOW_SPLIT else (3, i - SNOW_SPLIT)
+            ttk.Label(form, text=label, width=27).grid(row=row, column=col, sticky="w", pady=1)
+            if kind == "entry":
+                v = tk.StringVar(value=default)
+                ttk.Entry(form, textvariable=v, width=10).grid(row=row, column=col + 1, sticky="w")
+            elif kind == "check":
+                v = tk.BooleanVar(value=bool(default))
+                ttk.Checkbutton(form, variable=v).grid(row=row, column=col + 1, sticky="w")
+            else:
+                v = tk.StringVar(value=default)
+                fr = ttk.Frame(form)
+                fr.grid(row=row, column=col + 1, sticky="w")
+                for opt in kind:
+                    ttk.Radiobutton(fr, text=opt, value=opt, variable=v).pack(side="left")
+            self.snow[key] = v
+        ttk.Label(form, text="   ").grid(row=0, column=2)
+        bar = ttk.Frame(tab)
+        bar.grid(row=1, column=0, sticky="w", pady=(8, 0))
+        self._btn(bar, "설하중 계산", self.snow_calc)
+        self._btn(bar, "Sf → 지진하중 탭 '적설 Pf'", self.snow_to_pf, track=False)
+        self._btn(bar, "결과 폴더 열기", self.open_run_dir, track=False)
+        ttk.Label(tab, foreground="#555", text="노출 A 0.8 · B 0.9 · C 1.0 · D 1.1 · E 1.2 (표 4.3-1).  빈 칸은 해당 항목 계산 안 함 "
+                  "(몰림적설·파라펫·흘러내림)").grid(row=2, column=0, sticky="w")
+        self.last_sf: float | None = None
+
+    def snow_calc(self):
+        try:
+            argv = snow_args({k: v.get() for k, v in self.snow.items()})
+        except ValueError as e:
+            messagebox.showerror("입력 오류", str(e))
+            return
+
+        def keep(env):
+            self.last_sf = ((env.get("data") or {}).get("summary") or {}).get("sf")
+        self.start(argv, then=keep)
+
+    def snow_to_pf(self):
+        if self.last_sf is None:
+            messagebox.showinfo("설하중", "먼저 [설하중 계산] 을 누르세요.")
+            return
+        self.vars["snow_pf"].set(f"{self.last_sf:g}")
+        self.write(f"지진하중 탭 '적설 Pf' 에 Sf = {self.last_sf:g} kN/m² 를 넣었습니다 (기본값 입력 때 질량 반영 판정에 사용).")
 
     def _btn(self, parent, text, cmd, track=True):
         b = ttk.Button(parent, text=text, command=cmd)
