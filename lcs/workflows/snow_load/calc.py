@@ -77,6 +77,7 @@ def calculate(inp: dict) -> dict:
       sg (kN/m²), mountain (고지대·산간: Sg ≤ 3.0 이면 ×1.5), exposure A~E, deciduous (낙엽수 장애물 −0.1),
       heated (난방 True / 비난방 False), importance 특/1/2/3, roof flat/gable/curved/sawtooth,
       slope (도, 경사지붕 경사 / 곡면지붕 등가경사), eave_slope (곡면지붕 처마 접선경사), slippery,
+      eave_adjacent (곡면: 처마 0.9m 이내 지면·다른 지붕 인접, 4.5.2(3)),
       eave_to_ridge (처마~용마루 수평거리 m, 비 추가하중 판정), roof_live (점유·사용하지 않는 지붕 활하중, 기본 1.0),
       valley_rise (톱날 지붕: 지붕골~지붕마루 높이차 m, 지붕골 불균형하중 상한),
       drift: {upper_length lu, height_diff (낮은 지붕면~높은 지붕면 m), low_length, separation s},
@@ -213,10 +214,12 @@ def calculate(inp: dict) -> dict:
             else:
                 pts += [{"at": "30° 지점", "value": _r(top)}, {"at": "70° 지점", "value": 0.0}]
                 case = "(c) 처마경사 > 70° (70° 넘는 부분은 설하중 없음)"
+            if inp.get("eave_adjacent") and eave >= 30:   # 4.5.2(3): 30° 지점~처마 2·Ss/Ce 일정
+                pts = [pts[0], {"at": "30° 지점", "value": _r(top)}, {"at": "처마", "value": _r(top)}]
+                case += ", 처마 0.9m 이내 지면·지붕 인접 → 30°~처마 2·Ss/Ce 일정 (4.5.2(3))"
             unb = {"windward": 0.0, "leeward_points": pts}
             step("그림 4.5-2", "불균형설하중 (바람 반대쪽)", f"{case}: 정점 0.5·Ss, 30°지점 2·Ss/Ce = {_r(top)}",
                  " / ".join(f"{p['at']} {p['value']}" for p in pts), "kN/m²")
-            notes.append("곡면지붕 처마에서 0.9m 이내에 지면·다른 지붕이 있으면 30° 지점~처마를 2·Ss/Ce 로 일정하게 봅니다 (4.5.2(3))")
     elif roof == "sawtooth":
         valley = 2 * sf / ce
         formula = f"지붕마루 0.5·Sf = {_r(0.5 * sf)} → 지붕골 2·Sf/Ce = {_r(valley)}"
@@ -281,9 +284,14 @@ def calculate(inp: dict) -> dict:
     else:
         out["sliding"] = None
 
-    if design < float(inp.get("roof_live") or 1.0):
-        notes.append(f"설계 균형설하중 {_r(design)} < 지붕 활하중 {float(inp.get('roof_live') or 1.0):g} kN/m²: "
-                     "4.1(1) 에 따라 지붕 최소 활하중이 지배할 수 있습니다")
+    # 4.1(1): 설하중이 지붕 최소 활하중보다 클 때 설하중 적용
+    roof_live = float(inp.get("roof_live") or 1.0)
+    snow_governs = design > roof_live
+    out["roof_live"] = roof_live
+    out["snow_governs"] = snow_governs
+    step("4.1(1)", "지붕 활하중과 비교",
+         f"설계 균형설하중 {_r(design)} {'>' if snow_governs else '≤'} 지붕 활하중 {roof_live:g}",
+         "설하중 적용" if snow_governs else "지붕 활하중 지배 (설하중 ≤ 활하중)", "")
     out["steps"] = steps
     out["notes"] = notes
     out["standard"] = "KDS 41 12 00 4장 설하중"

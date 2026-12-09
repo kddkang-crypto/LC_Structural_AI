@@ -1348,3 +1348,22 @@ class SnowLoadTests(unittest.TestCase):
         self.assertEqual(code, 0, env)
         self.assertIn("평지붕설하중 Sf", env["data"]["report"])
         self.assertIn("설하중", gui.summarize(env))
+
+
+class SnowLoadDecisionTests(unittest.TestCase):
+    """협의 #29: 지붕 활하중 비교(4.1(1)), 곡면 처마 인접(4.5.2(3))."""
+    def test_roof_live_comparison(self):
+        from lcs.workflows.snow_load.calc import calculate
+        r = calculate({"sg": 2.0, "roof": "gable", "slope": 20, "importance": "1"})   # Sf 1.54 > 1.0
+        self.assertTrue(r["snow_governs"])
+        r = calculate({"sg": 1.0, "roof": "gable", "slope": 20})                       # 0.7 ≤ 1.0
+        self.assertFalse(r["snow_governs"])
+        self.assertTrue(any(s["clause"] == "4.1(1)" for s in r["steps"]))
+
+    def test_curved_eave_adjacent(self):
+        from lcs.workflows.snow_load.calc import calculate
+        base = {"sg": 1.0, "roof": "curved", "slope": 30, "eave_slope": 50}
+        pts = calculate(base)["unbalanced"]["leeward_points"]
+        self.assertLess(pts[-1]["value"], pts[1]["value"])          # 처마로 갈수록 감소
+        pts = calculate(dict(base, eave_adjacent=True))["unbalanced"]["leeward_points"]
+        self.assertEqual(pts[-1]["value"], pts[1]["value"])         # 30°~처마 2·Ss/Ce 일정

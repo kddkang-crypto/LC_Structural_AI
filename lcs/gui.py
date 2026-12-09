@@ -80,6 +80,7 @@ SNOW_FIELDS = [  # key, 라벨, 종류, 기본값
     ("slope", "지붕 경사 (°)", "entry", "0"),
     ("slippery", "미끄러운 표면", "check", False),
     ("eave_slope", "곡면: 처마 접선경사 (°)", "entry", ""),
+    ("eave_adjacent", "곡면: 처마 0.9m 내 지면·지붕", "check", False),
     ("eave_to_ridge", "처마~용마루 수평거리 W (m)", "entry", ""),
     ("valley_rise", "톱날: 골~마루 높이차 (m)", "entry", ""),
     ("drift_lu", "몰림: 높은쪽 지붕 길이 lu (m)", "entry", ""),
@@ -93,7 +94,7 @@ SNOW_FIELDS = [  # key, 라벨, 종류, 기본값
     ("sliding_separation", "흘러내림: 이격거리 (m)", "entry", "0"),
     ("roof_live", "지붕 활하중 (kN/m²)", "entry", "1.0"),
 ]
-SNOW_SPLIT = 11
+SNOW_SPLIT = 12
 ROOF_KEY = {"평지붕": "flat", "경사": "gable", "곡면": "curved", "톱날": "sawtooth"}
 
 
@@ -113,7 +114,7 @@ def snow_args(v: dict) -> list[str]:
         raise ValueError("기본지상설하중 Sg 를 넣으세요")
     argv = ["snow", "calc", "--sg", f"{sg:g}", "--exposure", v.get("exposure") or "C",
             "--importance", v.get("importance") or "2", "--roof", ROOF_KEY.get(v.get("roof"), "flat")]
-    for key in ("mountain", "deciduous", "slippery"):
+    for key in ("mountain", "deciduous", "slippery", "eave_adjacent"):
         if v.get(key):
             argv.append("--" + key)
     if v.get("heated") == "비난방":

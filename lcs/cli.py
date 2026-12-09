@@ -375,7 +375,7 @@ def snow_inputs(args) -> dict:
     """snow calc 인자 → calc.calculate 입력."""
     inp = {"sg": args.sg, "mountain": args.mountain, "exposure": args.exposure, "deciduous": args.deciduous,
            "heated": not args.unheated, "importance": args.importance, "roof": args.roof, "slope": args.slope,
-           "eave_slope": args.eave_slope, "slippery": args.slippery, "eave_to_ridge": args.eave_to_ridge,
+           "eave_slope": args.eave_slope, "eave_adjacent": args.eave_adjacent, "slippery": args.slippery, "eave_to_ridge": args.eave_to_ridge,
            "roof_live": args.roof_live, "valley_rise": args.valley_rise}
     if args.drift_lu is not None or args.drift_height is not None:
         inp["drift"] = {"upper_length": args.drift_lu, "height_diff": args.drift_height,
@@ -397,6 +397,7 @@ def _cmd_snow(args, step):
         log.write_json("snow.json", r)
         (log.dir / "snow.md").write_text(md, encoding="utf-8")
         summary = {k: r[k] for k in ("roof_text", "sg", "ce", "ct", "is", "cs", "sf", "ss", "rain", "min", "balanced",
+                                     "roof_live", "snow_governs",
                                      "unbalanced", "partial", "overhang", "gamma", "drift", "parapet", "sliding")}
         return {"summary": summary, "notes": r["notes"], "report": md, "report_file": str(log.dir / "snow.md")}
     return _run_local(step, _calc)
@@ -531,6 +532,7 @@ def run(argv=None) -> tuple[dict, int]:
     pc2.add_argument("--slope", type=float, default=0.0, metavar="도", help="지붕 경사 (곡면은 처마~꼭대기 등가경사)")
     pc2.add_argument("--eave-slope", type=float, metavar="도", help="곡면지붕 처마 접선경사")
     pc2.add_argument("--slippery", action="store_true", help="미끄러지기 쉬운 지붕 표면")
+    pc2.add_argument("--eave-adjacent", action="store_true", help="곡면지붕: 처마 0.9m 이내에 지면·다른 지붕 인접 (4.5.2(3))")
     pc2.add_argument("--eave-to-ridge", type=float, metavar="m", help="처마~용마루 수평거리 W (비 추가하중 판정)")
     pc2.add_argument("--roof-live", type=float, default=1.0, metavar="kN/m2", help="점유·사용하지 않는 지붕 활하중 (기본 1.0)")
     pc2.add_argument("--valley-rise", type=float, metavar="m", help="톱날 지붕 지붕골~지붕마루 높이차")
