@@ -748,7 +748,17 @@ class ModelWriteTests(unittest.TestCase):
             self.assertTrue((gui_shell.IMAGE_DIR / img).exists(), img)
 
     def test_candidate_write_blocked_without_verify_flag(self):
-        # PUT /db/SPFC 는 아직 후보(candidate) → --verify-endpoints 없이는 막혀야 함
+        # 후보(candidate) 쓰기 엔드포인트는 --verify-endpoints 없이는 막혀야 함.
+        # PUT /db/SPFC 는 2026-12-09 verified → 시험용 사본 목록에서 candidate 로 되돌려 확인
+        root = Path(self.tmp.name)
+        reg = json.loads((Path(__file__).resolve().parents[2] / "config" / "endpoints.json").read_text(encoding="utf-8"))
+        for e in (reg if isinstance(reg, list) else reg["endpoints"]):
+            if e.get("method") == "PUT" and e.get("path") == "/db/SPFC":
+                e["status"] = "candidate"
+        (root / "endpoints.json").write_text(json.dumps(reg, ensure_ascii=False), encoding="utf-8")
+        st = json.loads((root / "settings.json").read_text(encoding="utf-8"))
+        st["paths"]["endpoints_file"] = str(root / "endpoints.json")
+        (root / "settings.json").write_text(json.dumps(st), encoding="utf-8")
         rid = next(iter(self.store["SPFC"]))
         self.store["SPFC"][rid]["SCALE"] = 2.5
         tampered = json.loads(json.dumps(self.store["SPFC"]))

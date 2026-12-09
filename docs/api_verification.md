@@ -85,6 +85,9 @@ run: 20261202-170751_midas_probe · 모델: 00_Pushover_Seismic_Loads.xlsm 대�
   - 계획 밖 변경(side_effects) 없음. PZEF·DCON 은 이미 기본값이라 쓰지 않음 (PUT 미시험)
   - PUT /db/PZEF **확인** (run 20261203-155544_midas_apply_g3, GEN NX 2026, 2026-12-03): (false, 1, 1) → (true, 0.5, 2), HTTP 200,
     재조회 일치, 계획 밖 변경 없음. 같은 실행에서 PUT /db/LTOM [] → [DL×1] 도 재확인 일치
+- PUT /db/SPFC **확인** (run 20261209-123047_midas_apply_mgt, 계획 20261209-123012, GEN NX 2026, 2026-12-09, 사용자 채팅 승인 검증 실행):
+  다른 모델(B1~PHF)의 KDS(41-17-00:2019) 함수 수정. Site S2→S3, Fa/Fv 1.400/1.424→1.548/1.624, Sds/Sd1 0.411/0.167→0.454/0.191,
+  SCALE 1.5→1, aFUNC 159점 값 변경. HTTP 200, 0.19초, 재조회 전 필드 일치(all_verified), 계획 밖 변경(side_effects) 없음
 - MGT 입출력: 공식 매뉴얼에 POST /doc/IMPORTMXT, /doc/EXPORTMXT 가 있음 (본문 {"Argument": "파일 경로"}).
   협의 #8 의 "MGT 직접 실행 기능 확인 안 됨"을 정정. 내보내기로 유효강성 하중케이스를 읽는 시험부터 진행 (`p3_export_mgt.bat`).
   가져오기가 현재 모델에 병합(MGT Command Shell 과 같음)인지 새 모델 생성인지는 복사본 모델에서 확인 후 사용

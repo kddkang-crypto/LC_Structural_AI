@@ -119,8 +119,11 @@
       "method": "PUT",
       "path": "/db/SPFC",
       "kind": "write",
-      "status": "candidate",
-      "purpose": "응답스펙트럼 함수 수정"
+      "status": "verified",
+      "purpose": "응답스펙트럼 함수 수정",
+      "verified_date": "2026-12-09",
+      "verified_version": "GEN NX 2026",
+      "note": "기존 함수 수정 HTTP 200, 0.19초. Site S2→S3, SCALE 1.5→1, aFUNC 159점 재조회 일치, 계획 밖 변경 없음 (run 20261209-123047_midas_apply_mgt)"
     },
     {
       "method": "POST",
