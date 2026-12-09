@@ -36,7 +36,18 @@ BIG_KEYS = {"ops", "backup", "before", "raw", "mass_table"}
 
 
 TITLES = {"midas status": "접속 확인", "midas apply-g3": "기본값 입력", "midas apply-effstiff": "유효강성 하중케이스 입력",
-          "seismic run": "지진하중 전체 실행", "seismic check": "결과 점검", "excel set-input": "입력 저장"}
+          "seismic run": "지진하중 전체 실행", "seismic check": "결과 점검", "excel set-input": "입력 저장",
+          "pushover run": "푸시오버 해석", "pushover check": "푸시오버 준비 확인"}
+PERIODS = ["1000", "1400", "2400"]
+PERF_CHOICES = [("IO", "거주가능(IO)"), ("LS", "인명안전(LS)"), ("CP", "붕괴방지(CP)")]
+
+
+def pushover_args(period: str, perf_label: str) -> list[str]:
+    """푸시오버 탭 선택값 → CLI 인자. 버튼을 누른 것을 승인으로 본다 (협의 #24)."""
+    code = next((c for c, lab in PERF_CHOICES if perf_label in (lab, c)), None)
+    if period not in PERIODS or not code:
+        raise ValueError("재현주기와 성능수준을 고르세요.")
+    return ["pushover", "run", "--period", period, "--performance", code, "--interactive"]
 
 
 def result_message(env: dict) -> str | None:
@@ -59,6 +70,15 @@ def result_message(env: dict) -> str | None:
         same = data.get("excel_equals_python")
         return (f"완료. 평가절차: {data.get('procedure')}\n"
                 f"엑셀 판정 = Python 판정: {'일치' if same else '불일치 — 확인 필요'}\n\n기록: {env.get('run_dir')}")
+    if step == "pushover run" and status == "ok":
+        return (f"푸시오버 해석 완료 ({data.get('total_sec')}초). 재현주기 {data.get('recur_period')}년 · "
+                f"Ie {data.get('importance_factor')}" + (f" · 성능수준 {data['performance']}" if data.get("performance") else "")
+                + f"\n\nMIDAS 의 Pushover Curve 창에서 성능점을 확인하세요.\n\n기록: {env.get('run_dir')}")
+    if step == "pushover check" and status == "ok":
+        res = data.get("results") or []
+        lines = [f"{r.get('case')}: {r.get('rows')}행, 마지막 Dx {r.get('last_Dx')}" for r in res]
+        return ("푸시오버 준비: " + ("완료" if data.get("ready") else "안 됨 — 하중케이스·힌지 확인") + "\n"
+                + ("\n".join(lines) if lines else "푸시오버 결과 없음"))
     if step == "midas status" and status == "ok":
         return "MIDAS 에 연결되었습니다."
     if step == "excel set-input" and status == "ok":
@@ -187,7 +207,7 @@ def summarize(env: dict, limit: int = 20000) -> str:
 class App:
     def __init__(self, root: tk.Tk):
         self.root = root
-        root.title("LC_Structural_AI 지진하중 · 설하중")
+        root.title("LC_Structural_AI 지진하중 · 설하중 · 푸시오버")
         self.vars: dict[str, tk.Variable] = {}
         self.buttons: list[tk.Button] = []
         self.busy = False
@@ -207,6 +227,9 @@ class App:
         snow = ttk.Frame(nb, padding=4)
         nb.add(snow, text="설하중")
         self._build_snow(snow)
+        po = ttk.Frame(nb, padding=4)
+        nb.add(po, text="푸시오버")
+        self._build_pushover(po)
         form = ttk.LabelFrame(seis, text=f"입력값 (엑셀 {WORKBOOK} 지진하중 시트)", padding=8)
         form.grid(row=0, column=0, sticky="nsew")
         for i, (key, label, kind) in enumerate(FIELDS):
@@ -284,6 +307,46 @@ class App:
         ttk.Label(tab, foreground="#555", text="노출 A 0.8 · B 0.9 · C 1.0 · D 1.1 · E 1.2 (표 4.3-1).  빈 칸은 해당 항목 계산 안 함 "
                   "(몰림적설·파라펫·흘러내림)").grid(row=2, column=0, sticky="w")
         self.last_sf: float | None = None
+
+    def _build_pushover(self, tab):
+        """푸시오버 탭: pushover run (해석은 API, 힌지·성능곡선·성능수준 입력은 화면 자동조작)."""
+        form = ttk.LabelFrame(tab, text="푸시오버 해석 (기존 Pushover.py 의 API 판)", padding=8)
+        form.grid(row=0, column=0, sticky="nsew")
+        self.po_period = tk.StringVar(value="1000")
+        self.po_perf = tk.StringVar(value="붕괴방지(CP)")
+        ttk.Label(form, text="재현주기", width=12).grid(row=0, column=0, sticky="w", pady=2)
+        fr = ttk.Frame(form)
+        fr.grid(row=0, column=1, sticky="w")
+        for p, ie in zip(PERIODS, ("1.0", "1.2", "1.5")):
+            ttk.Radiobutton(fr, text=f"{p}년 (Ie {ie})", value=p, variable=self.po_period).pack(side="left", padx=(0, 8))
+        ttk.Label(form, text="성능수준", width=12).grid(row=1, column=0, sticky="w", pady=2)
+        fr = ttk.Frame(form)
+        fr.grid(row=1, column=1, sticky="w")
+        for _, lab in PERF_CHOICES:
+            ttk.Radiobutton(fr, text=lab, value=lab, variable=self.po_perf).pack(side="left", padx=(0, 8))
+        bar = ttk.Frame(tab)
+        bar.grid(row=1, column=0, sticky="w", pady=8)
+        self._btn(bar, "준비 확인", lambda: self.start(["pushover", "check"]))
+        self._btn(bar, "푸시오버 실행", self.pushover_run)
+        self._btn(bar, "결과 폴더 열기", self.open_run_dir, track=False)
+        ttk.Label(tab, foreground="#555", justify="left",
+                  text="순서: (성능수준이 모델과 다르면 MGT Command Shell 로 입력) → 구조해석 → 힌지 초기화 → 푸시오버 해석 → "
+                       "성능곡선(Ie 1.0) → 힌지 갱신 → 재해석 → 성능곡선(Ie 재현주기).\n"
+                       "해석은 API, 나머지는 MIDAS 화면 자동조작 — 실행 중 마우스·키보드를 건드리지 마세요 (중단: ESC).").grid(
+            row=2, column=0, sticky="w")
+
+    def pushover_run(self):
+        try:
+            argv = pushover_args(self.po_period.get(), self.po_perf.get())
+        except ValueError as e:
+            messagebox.showerror("입력 오류", str(e))
+            return
+        if not messagebox.askokcancel(
+                "화면 자동조작", f"푸시오버 해석을 시작합니다 (재현주기 {self.po_period.get()}년, 성능수준 {self.po_perf.get()}).\n"
+                "약 1~2분 동안 MIDAS 화면을 자동으로 조작합니다. 끝날 때까지 마우스·키보드를 건드리지 마세요.\n"
+                "중단하려면 ESC."):
+            return
+        self.start(argv)
 
     def snow_calc(self):
         try:

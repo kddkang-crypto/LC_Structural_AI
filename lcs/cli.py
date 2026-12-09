@@ -277,7 +277,8 @@ def _cmd_pushover_run(args, step):
         return _run_with_client(step, lambda c, log: prun.execute(c, log, plan, verifying, timeout_sec=timeout),
                                 pass_log=True)
     env, code = _run_with_client(step + " plan",
-                                 lambda c, log: {"plan": prun.make_plan(c, log, args.period, args.skip_analysis)},
+                                 lambda c, log: {"plan": prun.make_plan(c, log, args.period, args.skip_analysis,
+                                                                         args.performance)},
                                  pass_log=True)
     if code != EXIT_OK:
         return env, code
@@ -287,7 +288,9 @@ def _cmd_pushover_run(args, step):
         env["data"]["next"] = f"python -m lcs pushover run --approve {plan['plan_id']}" + (
             " --verify-endpoints" if verifying else "")
         return env, EXIT_NEEDS_APPROVAL
-    if not CONFIRM(f"위 순서로 푸시오버 해석을 실행할까요? (재현주기 {plan['recur_period']}년, Ie {plan['importance_factor']}) "
+    perf = (plan.get("performance") or {}).get("label")
+    if not CONFIRM(f"위 순서로 푸시오버 해석을 실행할까요? (재현주기 {plan['recur_period']}년, Ie {plan['importance_factor']}"
+                   + (f", 성능수준 {perf}" if perf else "") + ") "
                    "실행 중 마우스·키보드를 건드리지 마세요.", env):
         env["status"] = "cancelled"
         return env, EXIT_FAIL
@@ -552,6 +555,9 @@ def run(argv=None) -> tuple[dict, int]:
                                         "해석은 API, 힌지·성능곡선은 화면 자동조작 (승인 필요)")
     por.add_argument("--period", choices=["1000", "1400", "2400"], default="1000",
                      help="재현주기(년) → 중요도계수 Ie 1.0 / 1.2 / 1.5 (기존 Pushover.py 와 같음). 기본 1000")
+    por.add_argument("--performance", choices=["IO", "LS", "CP"],
+                     help="성능수준 거주가능(IO)/인명안전(LS)/붕괴방지(CP). MIDAS Seismic Evaluation Method 와 다르면 "
+                          "해석 전에 MGT Command Shell(화면)로 입력. 생략하면 모델 값 그대로")
     por.add_argument("--skip-analysis", action="store_true", help="처음의 구조해석(/doc/ANAL)을 건너뜀 (해석 결과가 이미 최신일 때)")
     gpo = por.add_mutually_exclusive_group()
     gpo.add_argument("--approve", metavar="PLAN_ID", help="승인된 계획으로 실행")

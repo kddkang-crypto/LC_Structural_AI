@@ -13,6 +13,10 @@
 푸시오버 해석 뒤 PO_DISP 결과(제어절점 단계별 변위)를 읽어 결과가 생겼는지 확인한다.
 
 재현주기 → 중요도계수(Ie): 기존 Pushover.py 의 값 그대로 (1000년 1.0, 1400년 1.2, 2400년 1.5).
+
+성능수준(IO/LS/CP, 선택): MIDAS Seismic Evaluation Method(*SEISMIC-EVALUATION-METHOD 첫 줄 2번째 값)에 넣는다.
+JSON API 가 없어 MGT 내보내기로 읽고, 다르면 맨 앞 단계에서 MGT Command Shell(화면, GUI MGT_COMMAND_SHELL)로 그 블록만 입력한 뒤
+다시 내보내 확인한다. 모델 입력을 바꾸면 해석 결과가 지워지므로 해석보다 먼저 한다.
 """
 from __future__ import annotations
 
@@ -36,6 +40,10 @@ ANAL_PUSHOVER_KEY = ("POST", "/doc/ANAL:PUSHOVER")
 RECUR_FACTORS = {"1000": "1.0", "1400": "1.2", "2400": "1.5"}
 FIRST_PASS_FACTOR = "1.0"   # 기존: Update 전 중요도계수 1.0
 
+EVAL_BLOCK = "SEISMIC-EVALUATION-METHOD"
+PERF_LABELS = {"IO": "거주가능(IO)", "LS": "인명안전(LS)", "CP": "붕괴방지(CP)"}
+_PERF_ALIASES = {"IO": "IO", "거주가능": "IO", "LS": "LS", "인명안전": "LS", "인명보호": "LS", "CP": "CP", "붕괴방지": "CP"}
+
 
 class PushoverNotReady(LcsError):
     code = "PUSHOVER_NOT_READY"
@@ -50,6 +58,54 @@ def normalize_period(period) -> str:
     if p not in RECUR_FACTORS:
         raise PlanError(f"지원하지 않는 재현주기입니다: {period} (1000·1400·2400)", {"period": period})
     return p
+
+
+def normalize_performance(level) -> str | None:
+    """'LS', '인명안전(LS)', '인명보호' 등 → 'LS'. 비었으면 None (성능수준 건드리지 않음)."""
+    if level is None or not str(level).strip():
+        return None
+    s = str(level).strip().upper()
+    if "(" in s and s.endswith(")"):
+        s = s[s.index("(") + 1:-1]
+    code = _PERF_ALIASES.get(s) or _PERF_ALIASES.get(str(level).strip().split("(")[0])
+    if not code:
+        raise PlanError(f"지원하지 않는 성능수준입니다: {level} (IO·LS·CP)", {"performance": level})
+    return code
+
+
+def _fields(line: str) -> list[str]:
+    return [x.strip() for x in line.split(",")]
+
+
+def _norm_lines(lines) -> list[tuple]:
+    return [tuple(f.upper() for f in _fields(ln)) for ln in (lines or []) if ln.strip()]
+
+
+def performance_lines(lines: list[str], code: str) -> list[str]:
+    """평가방법 블록에서 첫 줄 2번째 값(성능수준)만 바꾼 줄. 나머지 값·줄은 그대로."""
+    f = _fields(lines[0])
+    f[1] = code
+    return [", ".join(f)] + list(lines[1:])
+
+
+def _export(client: MidasClient, log: RunLog, name: str) -> dict:
+    from lcs.midas.services import mgt_io
+    blocks, _ = mgt_io._export_blocks(client, log, name)
+    return blocks
+
+
+def _shell(text: str, shot_dir: Path) -> dict:
+    from lcs.midas import gui_shell
+    return gui_shell.run_command_shell(text, shot_dir)
+
+
+def read_performance(client: MidasClient, log: RunLog, name: str = "before_plan.mgt") -> tuple[list[str], dict]:
+    blocks = _export(client, log, name)
+    cur = blocks.get(EVAL_BLOCK)
+    if not cur or len(_fields(cur[0])) < 2:
+        raise PushoverNotReady("모델에 성능평가 방법(Seismic Evaluation Method)이 없습니다. MIDAS 에서 먼저 정의하세요.",
+                               {"block": EVAL_BLOCK, "lines": cur})
+    return cur, blocks
 
 
 # ---------------------------------------------------------------------- 조회
@@ -152,13 +208,28 @@ def _safe(name: str) -> str:
 
 
 # ---------------------------------------------------------------------- 계획
-def make_plan(client: MidasClient, log: RunLog, period, skip_analysis: bool = False) -> dict:
+def make_plan(client: MidasClient, log: RunLog, period, skip_analysis: bool = False, performance=None) -> dict:
     period = normalize_period(period)
+    perf_code = normalize_performance(performance)
     st = connection.status(client)
     setup = read_setup(client)
     blocking = [w for w in setup["warnings"] if w["code"] in ("NO_PUSHOVER_LOAD_CASE", "NO_PUSHOVER_HINGE")]
     factor = RECUR_FACTORS[period]
     steps = []
+    perf, differs = None, []
+    if perf_code:
+        cur, _ = read_performance(client, log)
+        cur_code = _fields(cur[0])[1].upper()
+        desired = performance_lines(cur, perf_code)
+        perf = {"level": perf_code, "label": PERF_LABELS[perf_code], "current": cur_code,
+                "current_label": PERF_LABELS.get(cur_code, cur_code), "change": cur_code != perf_code,
+                "current_lines": cur, "desired_lines": desired}
+        if perf["change"]:
+            steps.append({"step": f"성능수준 {perf['current_label']} → {perf['label']} (Seismic Evaluation Method)",
+                          "via": "화면 GUI MGT_COMMAND_SHELL (*SEISMIC-EVALUATION-METHOD 블록만) + MGT 내보내기로 확인",
+                          "effect": "모델 입력 변경 (해석 전에 입력)"})
+            differs.append({"target": "성능평가 방법(Seismic Evaluation Method)", "action": "수정",
+                            "diffs": {"성능수준": {"현재": perf["current_label"], "변경": perf["label"]}}})
     if not skip_analysis:
         steps.append({"step": "구조해석", "via": "API POST /doc/ANAL", "effect": "해석 결과 새로 만듦 (모델 입력 변경 없음)"})
     steps += [
@@ -184,6 +255,8 @@ def make_plan(client: MidasClient, log: RunLog, period, skip_analysis: bool = Fa
         "valid_until": (datetime.now() + timedelta(minutes=PLAN_VALID_MINUTES)).isoformat(timespec="seconds"),
         "recur_period": period,
         "importance_factor": factor,
+        "performance": perf,
+        "existing_differs": differs,
         "skip_analysis": bool(skip_analysis),
         "setup": {k: v for k, v in setup.items() if k not in ("warnings", "raw_fingerprint")},
         "model": {"fingerprint": st["fingerprint"], "pushover_fingerprint": setup["raw_fingerprint"],
@@ -224,6 +297,10 @@ def execute(client: MidasClient, log: RunLog, plan: dict, verifying: bool = Fals
     reg.check(*ANAL_PUSHOVER_KEY, approved=True, verifying=verifying)
     reg.check(*scr.KEY_HINGE, approved=True, verifying=verifying)
     reg.check(*scr.KEY_CURVE, approved=True, verifying=verifying)
+    perf = plan.get("performance") or {}
+    if perf.get("change"):
+        from lcs.midas import gui_shell
+        reg.check(*gui_shell.REGISTRY_KEY, approved=True, verifying=verifying)
 
     st = connection.status(client)
     setup = read_setup(client)
@@ -254,6 +331,9 @@ def execute(client: MidasClient, log: RunLog, plan: dict, verifying: bool = Fals
                              "message": f"{label} 뒤 PO_DISP 결과 행이 없습니다. MIDAS 화면에서 해석 메시지를 확인하세요."})
 
     try:
+        if perf.get("change"):
+            write_performance(client, log, perf, record, warnings)
+
         if not plan.get("skip_analysis"):
             t0 = time.perf_counter()
             resp = client.request("POST", "/doc/ANAL", {"Argument": {}}, timeout=timeout_sec, approved=True)
@@ -291,10 +371,39 @@ def execute(client: MidasClient, log: RunLog, plan: dict, verifying: bool = Fals
         screen.stop_abort_key()
 
     return {"plan_id": plan["plan_id"], "recur_period": plan["recur_period"],
-            "importance_factor": plan["importance_factor"], "steps": done,
+            "importance_factor": plan["importance_factor"],
+            "performance": (perf or {}).get("label"), "steps": done,
             "screen_steps": screen.steps, "total_sec": round(time.perf_counter() - t_all, 1),
             "warnings": warnings,
             "next": "MIDAS 의 Pushover Curve 창에서 성능점을 확인하세요 (창은 열어 둠)."}
+
+
+def write_performance(client: MidasClient, log: RunLog, perf: dict, record, warnings: list) -> None:
+    """평가방법 블록만 MGT Command Shell 로 입력하고, 다시 내보내 확인한다 (mgt_io.execute_block 과 같은 방식)."""
+    from lcs.midas import gui_shell
+    from lcs.midas.services import mgt_io
+    before = _export(client, log, "backup.mgt")
+    if _norm_lines(before.get(EVAL_BLOCK)) != _norm_lines(perf["current_lines"]):
+        raise PlanError("계획을 만든 뒤 성능평가 방법이 바뀌었습니다. 계획을 다시 만드세요.",
+                        {"plan": perf["current_lines"], "current": before.get(EVAL_BLOCK)})
+    log.write_json("backup.json", {"block": EVAL_BLOCK, "lines": before.get(EVAL_BLOCK)})
+    blocks = ([("UNIT", before["UNIT"])] if before.get("UNIT") else []) + [(EVAL_BLOCK, perf["desired_lines"])]
+    text = gui_shell.build_text(blocks)
+    (log.dir / "shell_input.mgt").write_bytes(text.encode(mgt_io.MGT_ENCODING))
+    gui = _shell(text, log.dir)
+    after = _export(client, log, "after_performance.mgt")
+    got = after.get(EVAL_BLOCK)
+    hb, ha = mgt_io._hash_others(before, EVAL_BLOCK), mgt_io._hash_others(after, EVAL_BLOCK)
+    side = sorted(k for k in set(hb) | set(ha) if hb.get(k) != ha.get(k))
+    if _norm_lines(got) != _norm_lines(perf["desired_lines"]):
+        raise PlanError("성능수준을 입력했지만 다시 읽은 값이 계획과 다릅니다. 해석은 하지 않았습니다.",
+                        {"desired": perf["desired_lines"], "got": got, "side_effects": side,
+                         "restore": "backup.json 의 lines 를 MIDAS 에서 다시 입력"})
+    if side:
+        warnings.append({"code": "UNPLANNED_CHANGES",
+                         "message": f"성능수준 입력 후 다른 블록 {len(side)}개가 달라졌습니다: {', '.join(side[:10])}"})
+    record("성능수준 입력", via="GUI MGT_COMMAND_SHELL", before=perf["current_label"], after=perf["label"],
+           verified=True, gui=gui)
 
 
 def check(client: MidasClient, log: RunLog) -> dict:

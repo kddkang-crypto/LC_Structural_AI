@@ -161,6 +161,89 @@ class PushoverTests(unittest.TestCase):
         self.assertEqual(missing, [])
 
 
+EVAL_CP = ["KISTEC2019, CP, RC_M_Frame, 1, S4, 1, with 90 Hooks, 0.6, KISTEC2019, AUTO, 0, YES",
+           "AUTO, 0.8h, AUTO, AUTO, M/P, M/P, P, P, YES"]
+
+
+class PerformanceLevelTests(unittest.TestCase):
+    """성능수준(IO/LS/CP): MGT 내보내기로 읽고, 다르면 해석 전에 Command Shell 로 입력 (실제 MGT 블록 실측 2026-12-09)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.runs = Path(self.tmp.name)
+        self.model = {"UNIT": ["KN, MM, KJ, C"], prun.EVAL_BLOCK: list(EVAL_CP), "NODE": ["1, 0, 0, 0"]}
+        self.shell_texts = []
+        self._orig = (prun._export, prun._shell)
+        prun._export = lambda client, log, name: {k: list(v) for k, v in self.model.items()}
+
+        def shell(text, shot_dir):
+            self.shell_texts.append(text)
+            if self.apply_shell:
+                self.model[prun.EVAL_BLOCK] = prun.performance_lines(self.model[prun.EVAL_BLOCK], "LS")
+            return {"ok": True}
+        prun._shell = shell
+        self.apply_shell = True
+
+    def tearDown(self):
+        prun._export, prun._shell = self._orig
+        self.tmp.cleanup()
+
+    def test_normalize(self):
+        for v, code in (("LS", "LS"), ("인명안전(LS)", "LS"), ("인명보호(LS)", "LS"), ("거주가능", "IO"), ("cp", "CP")):
+            self.assertEqual(prun.normalize_performance(v), code, v)
+        self.assertIsNone(prun.normalize_performance(""))
+        with self.assertRaises(prun.PlanError):
+            prun.normalize_performance("XX")
+
+    def test_lines_change_only_level(self):
+        out = prun.performance_lines(EVAL_CP, "LS")
+        self.assertTrue(out[0].startswith("KISTEC2019, LS, RC_M_Frame, 1, S4"))
+        self.assertEqual(out[1], EVAL_CP[1])
+
+    def test_plan_same_level_no_step(self):
+        plan = prun.make_plan(FakeClient(), RunLog(self.runs, "p"), "1000", performance="CP")
+        self.assertFalse(plan["performance"]["change"])
+        self.assertEqual(plan["existing_differs"], [])
+        self.assertEqual(len(plan["steps"]), 7)
+
+    def test_plan_and_execute_writes_level_before_analysis(self):
+        c = FakeClient()
+        plan = prun.make_plan(c, RunLog(self.runs, "p"), "2400", performance="인명안전(LS)")
+        self.assertTrue(plan["performance"]["change"])
+        self.assertIn("붕괴방지(CP) → 인명안전(LS)", plan["steps"][0]["step"])
+        self.assertEqual(plan["existing_differs"][0]["diffs"]["성능수준"], {"현재": "붕괴방지(CP)", "변경": "인명안전(LS)"})
+        seq = []
+        c.calls = seq
+        out = prun.execute(c, RunLog(self.runs, "x"), plan, screen=FakeScreen(seq))
+        self.assertEqual(out["steps"][0]["step"], "성능수준 입력")
+        self.assertEqual(out["steps"][1]["step"], "구조해석")
+        self.assertEqual(out["performance"], "인명안전(LS)")
+        self.assertIn("*SEISMIC-EVALUATION-METHOD\r\nKISTEC2019, LS, RC_M_Frame", self.shell_texts[0])
+        self.assertIn("*UNIT\r\n", self.shell_texts[0])
+        self.assertEqual(out["warnings"], [])
+
+    def test_execute_stops_if_level_not_applied(self):
+        self.apply_shell = False
+        c = FakeClient()
+        plan = prun.make_plan(c, RunLog(self.runs, "p"), "1000", performance="LS")
+        seq = []
+        c.calls = seq
+        with self.assertRaises(prun.PlanError):
+            prun.execute(c, RunLog(self.runs, "x"), plan, screen=FakeScreen(seq))
+        self.assertFalse(any(x[0] == "POST" and x[1] == "/doc/ANAL" for x in seq))   # 해석 안 함
+
+    def test_gui_args(self):
+        from lcs import gui
+        self.assertEqual(gui.pushover_args("1400", "거주가능(IO)"),
+                         ["pushover", "run", "--period", "1400", "--performance", "IO", "--interactive"])
+        with self.assertRaises(ValueError):
+            gui.pushover_args("1400", "")
+        msg = gui.result_message({"step": "pushover run", "status": "ok", "run_dir": "r",
+                                  "data": {"recur_period": "2400", "importance_factor": "1.5",
+                                           "performance": "인명안전(LS)", "total_sec": 60}})
+        self.assertIn("Ie 1.5 · 성능수준 인명안전(LS)", msg)
+
+
 class ScreenLogicTests(unittest.TestCase):
     """PushoverScreen 을 가짜 pyautogui 로 돌려 분기(이미 2nd Eval, 성능점 실패)를 확인."""
 
