@@ -111,6 +111,21 @@ def build_ops(current: dict, desired: dict) -> list[dict]:
     return ops
 
 
+def _func_summary(pts) -> str:
+    """스펙트럼 함수 점 목록 → '159점, 최대 0.4107 (T=0.08~0.41초), T=1초 0.1671'. 점 개수만으로는 차이가 안 보여서."""
+    pts = [p for p in (pts or []) if isinstance(p, dict)]
+    if not pts:
+        return "없음"
+    vals = [float(p.get("VALUE") or 0) for p in pts]
+    vmax = max(vals)
+    flat = [float(p.get("PERIOD") or 0) for p, v in zip(pts, vals) if abs(v - vmax) <= 1e-9 * max(1.0, vmax)]
+    s = f"{len(pts)}점, 최대 {vmax:.4f} (T={min(flat):.3f}~{max(flat):.3f}초)"
+    t1 = min(pts, key=lambda p: abs(float(p.get("PERIOD") or 0) - 1.0))
+    if abs(float(t1.get("PERIOD") or 0) - 1.0) <= 0.05:
+        s += f", T≈1초 {float(t1.get('VALUE') or 0):.4f}"
+    return s
+
+
 def _op_summary(op: dict) -> dict:
     s = {"target": op["key"], "action": "수정" if op["method"] == "PUT" else "생성", "id": op["id"],
          "name": op["name"], "changed_fields": op["changed_fields"]}
@@ -127,7 +142,8 @@ def _op_summary(op: dict) -> dict:
                 a = [f"{x.get('LCNAME')}×{x.get('FACTOR')}" for x in (a or [])]
                 f = "질량 반영 하중"
             elif f == "aFUNC":
-                b, a = f"{len(b or [])}점", f"{len(a or [])}점"
+                b, a = _func_summary(b), _func_summary(a)
+                f = "스펙트럼 데이터 (주기-가속도)"
             diffs[f] = {"현재": b, "변경": a}
         s["diffs"] = diffs
     return s

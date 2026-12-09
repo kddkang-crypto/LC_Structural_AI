@@ -1236,3 +1236,16 @@ def _wrap(fn):
 for _name, _fn in list(globals().items()):
     if _name.startswith("test_") and callable(_fn) and not isinstance(_fn, type):
         setattr(ModuleFunctionTests, _name, _wrap(_fn))
+
+
+class FuncSummaryTests(unittest.TestCase):
+    def test_func_summary_shows_values_not_only_count(self):
+        from lcs.midas.services.model_write import _func_summary
+        a = [{"PERIOD": 0, "VALUE": 0.16}, {"PERIOD": 0.1, "VALUE": 0.41}, {"PERIOD": 0.4, "VALUE": 0.41},
+             {"PERIOD": 1.0, "VALUE": 0.17}]
+        b = [dict(p, VALUE=p["VALUE"] * 1.1) for p in a]
+        sa, sb = _func_summary(a), _func_summary(b)
+        self.assertNotEqual(sa, sb)          # 점 개수가 같아도 차이가 보여야 함
+        self.assertIn("4점, 최대 0.4100", sa)
+        self.assertIn("T≈1초 0.1700", sa)
+        self.assertEqual(_func_summary([]), "없음")
