@@ -111,6 +111,7 @@ lcs/
     check.py                  해석 결과 점검 → results.json (AI 용)
     run.py                    전체 흐름 (계획 → 1차 → 질량/Eigen 재시도 → 2차 → 고차모드)
 tests/unit/test_p1.py         가짜 MIDAS 서버 + 실측 응답(fixtures)으로 MIDAS 없이 실행: python -m pytest -q tests
+                              (함수형 test_* 도 ModuleFunctionTests 로 unittest 에서 돈다. 2026-12-09 72개)
                               (pytest 가 없으면 python -m unittest discover -s tests/unit -t .)
 tests/fixtures/               실측 응답·기존 엑셀 결과 (검증 기준)
 legacy/                       기존 프로그램 (수정 금지): Pushover_Seismic_Loads.py, vba/Module1~3.bas (cp949)

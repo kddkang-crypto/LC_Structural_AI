@@ -1171,3 +1171,68 @@ class P6Tests(unittest.TestCase):
             self.assertNotIn("--ie", args)  # 빈 칸은 바꾸지 않음
         finally:
             root.destroy()
+
+
+def test_seismic_run_asks_when_existing_splc_differs():
+    """협의 #26: 실행 전 모델에 같은 이름 하중케이스가 있고 값이 다르면 2차 입력 전에 묻는다. 멈춤이면 SPLC 는 안 씀."""
+    import tempfile
+    from pathlib import Path as _P
+    from lcs.core.runlog import RunLog
+    saved = []
+    try:
+        R, state = _fake_run_env(saved, {12: 95.0})
+        state["xl_eigen"] = 12
+        pre = {"1": {"NAME": "Rx", "OLD_FIELD": 1}}
+        orig = R.connection._records
+        saved.append((R.connection, "_records", orig))
+        R.connection._records = lambda d, k: pre if k == "SPLC" else {}
+        d = _P(tempfile.mkdtemp())
+        plan_log = RunLog(d, "seismic_run_plan")
+        (plan_log.dir / "Spectrum_stage1.txt").write_text("*EIGEN-CTRL\nLANCZOS, 12, 0, NO\n", encoding="utf-8")
+        plan = {"plan_id": plan_log.run_id, "workbook": "wb.xlsm", "model": {"fingerprint": "F", "targets_fingerprint": "T"}}
+
+        class C:
+            runlog = None
+            def get(self, p): return {}
+        asked = []
+        try:
+            R.execute(C(), RunLog(d, "seismic_run"), plan, lambda q, det: asked.append((q, det)) or False)
+            assert False, "멈춰야 함"
+        except R.RunStopped as e:
+            assert "이미 입력된 값과 다릅니다" in e.message
+        assert asked and asked[-1][1]["existing_differs"][0]["name"] == "Rx"
+        assert "SPLC" not in state["applied"]
+        # 바꾸기를 고르면 입력
+        state.update(eigen=12, xl_eigen=12, applied=[])
+        out = R.execute(C(), RunLog(d, "seismic_run"), plan, lambda q, det: True)
+        assert "SPLC" in state["applied"] and out["procedure"] == "비선형정적절차"
+    finally:
+        for mod, name, val in reversed(saved):
+            setattr(mod, name, val)
+
+
+class SeismicRunFlowTests(unittest.TestCase):
+    def test_existing_differs_helpers(self):
+        from lcs.midas.services import model_write
+        from lcs import gui
+        ch = [{"target": "SPFC", "action": "수정", "name": "KDS", "diffs": {"SCALE": {"현재": 1.5, "변경": 1}}},
+              {"target": "SPLC", "action": "생성", "name": "Rx_PO"}]
+        ex = model_write.existing_differs(ch)
+        self.assertEqual([c["target"] for c in ex], ["SPFC"])
+        txt = gui.format_differs(ex)
+        self.assertIn("SPFC KDS", txt)
+        self.assertIn("현재: 1.5", txt)
+        self.assertIn("변경: 1", txt)
+
+
+class ModuleFunctionTests(unittest.TestCase):
+    """이 파일의 함수형 시험(pytest 형식, 모듈 수준 test_*)을 unittest 에서도 돌린다 (pytest 가 없는 PC 용)."""
+
+
+def _wrap(fn):
+    return lambda self: fn()
+
+
+for _name, _fn in list(globals().items()):
+    if _name.startswith("test_") and callable(_fn) and not isinstance(_fn, type):
+        setattr(ModuleFunctionTests, _name, _wrap(_fn))

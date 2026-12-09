@@ -133,6 +133,11 @@ def _op_summary(op: dict) -> dict:
     return s
 
 
+def existing_differs(changes: list[dict]) -> list[dict]:
+    """모델에 이미 입력된 값이 있고 입력하려는 값과 다른 항목 (생성은 제외). 있으면 사람에게 묻는다 (협의 #26)."""
+    return [c for c in changes if c.get("action") == "수정"]
+
+
 def make_plan(client: MidasClient, log: RunLog, desired: dict, source: dict, unsupported: list, warnings: list) -> dict:
     st = connection.status(client)
     current = _read_current(client)
@@ -146,6 +151,7 @@ def make_plan(client: MidasClient, log: RunLog, desired: dict, source: dict, uns
                   "stories": [s.get("story_name") for s in st.get("stories", [])]},
         "changes": [_op_summary(o) for o in ops],
         "no_change": not ops,
+        "existing_differs": existing_differs([_op_summary(o) for o in ops]),
         "not_applied": [{"block": b, "reason": "API 미검증 (협의 #4: 조회·비교 후 승인 방식으로 추후 구현)"} for b in unsupported],
         "warnings": warnings,
         "ops": ops,

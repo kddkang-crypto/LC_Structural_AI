@@ -88,6 +88,12 @@ def make_plan(client: MidasClient, log: RunLog, workbook: str, eigen: int | None
                              "missing": chk.get("missing"), "extra": chk.get("extra")})
     except LcsError as e:
         warnings.append({"code": "EFFSTIFF_CHECK_FAILED", "message": str(e)})
+    stage1 = [model_write._op_summary(o) for o in ops]
+    differs = model_write.existing_differs(stage1)
+    if differs:
+        warnings.insert(0, {"code": "EXISTING_DIFFERS",
+                            "message": "모델에 이미 입력된 값과 다른 항목이 있습니다 (" + ", ".join(f"{d['target']} {d['name']}" for d in differs)
+                                       + "). 현재 → 변경을 확인하세요. 2차 하중케이스도 기존 값과 다르면 실행 중에 묻습니다 (협의 #26)"})
     if inputs.get("fv80") and str(inputs.get("site")).upper() != "S4":
         warnings.append({"code": "FV80_NOT_S4", "message": "Fv 80% 는 S4 지반에만 적용합니다 (협의 #3). 엑셀 E6 확인"})
 
@@ -99,7 +105,8 @@ def make_plan(client: MidasClient, log: RunLog, workbook: str, eigen: int | None
         "inputs": inputs,
         "model": {"fingerprint": st["fingerprint"], "targets_fingerprint": model_write._fp(current),
                   "stories": [s.get("story_name") for s in st.get("stories", [])]},
-        "stage1_changes": [model_write._op_summary(o) for o in ops],
+        "stage1_changes": stage1,
+        "existing_differs": differs,
         "stage2": "1차 해석 결과로 모드를 정한 뒤 하중케이스 4개(Rx, Ry, Rx_PO, Ry_PO)를 입력",
         "eigen_policy": f"질량참여율 90% 미달 시 Eigen {judge.EIGEN_RETRY[0]}→…→{judge.EIGEN_RETRY[-1]} 재시도 (매번 묻고 진행)",
         "analyses": "1차 1회(+재시도마다 1회) + 2차 1회",
@@ -125,6 +132,7 @@ class _Runner:
     def __init__(self, client: MidasClient, log: RunLog, plan: dict, ask: Ask, timeout: float):
         self.c, self.log, self.plan, self.ask, self.timeout = client, log, plan, ask, timeout
         self.seq, self.steps = 0, []
+        self.pre_splc: dict = {}
         self.wb = SeismicWorkbook(plan["workbook"])
 
     def step(self, name: str) -> StepLog:
@@ -138,7 +146,25 @@ class _Runner:
         if not self.ask(question, detail):
             raise RunStopped(question, {"detail": detail, "steps": self.steps})
 
+    def _ask_if_existing_differs(self, desired: dict) -> None:
+        """2차 하중케이스: 실행 전 모델에 같은 이름이 있고 값이 다르면 묻는다 (협의 #26).
+        1차 변경(고유치·스펙트럼 함수)은 계획에 existing_differs 로 보여 주고 계획 승인 때 확인한다."""
+        pre = {r.get("NAME"): r for r in (self.pre_splc or {}).values()}
+        diffs = []
+        for after in desired.get("SPLC") or []:
+            before = pre.get(after.get("NAME"))
+            if before is None:
+                continue
+            fields = model_write._changed_fields(before, after)
+            if fields:
+                diffs.append(model_write._op_summary({"key": "SPLC", "method": "PUT", "id": "", "name": after.get("NAME"),
+                                                      "before": before, "after": after, "changed_fields": fields}))
+        if diffs:
+            self.confirm("하중케이스가 모델에 이미 입력된 값과 다릅니다. 입력값으로 바꿀까요?", {"existing_differs": diffs})
+
     def apply(self, desired: dict, label: str) -> dict:
+        if desired.get("SPLC"):
+            self._ask_if_existing_differs(desired)
         sl = self.step(f"{label}_apply")
         p = model_write.make_plan(self.c, sl, desired, {"type": "seismic_run", "stage": label}, [], [])
         if p["no_change"]:
@@ -184,6 +210,7 @@ class _Runner:
         if st["fingerprint"] != self.plan["model"]["fingerprint"] or \
                 model_write._fp(model_write._read_current(self.c)) != self.plan["model"]["targets_fingerprint"]:
             raise analysis.PlanError("계획을 만든 뒤 모델이 바뀌었습니다. 계획을 다시 만드세요.", {"plan_id": self.plan["plan_id"]})
+        self.pre_splc = model_write._records(model_write._read_current(self.c), "SPLC")  # 실행 전 하중케이스 (협의 #26)
 
         # 1차: 계획 때 만든 Spectrum_stage1.txt 그대로 적용
         stage1 = mgt.convert((self.log.dir.parent / self.plan["plan_id"] / "Spectrum_stage1.txt").read_text(encoding="utf-8"))

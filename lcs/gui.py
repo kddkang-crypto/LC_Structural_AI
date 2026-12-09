@@ -69,6 +69,24 @@ def result_message(env: dict) -> str | None:
     return None
 
 
+def _short(v, limit: int = 200) -> str:
+    s = v if isinstance(v, str) else json.dumps(v, ensure_ascii=False, default=str)
+    return s if len(s) <= limit else s[:limit] + " …"
+
+
+def format_differs(differs: list[dict]) -> str:
+    """existing_differs → '항목 / 필드: 현재 → 변경' 목록 (기존 값과 다름 확인창용)."""
+    out = []
+    for d in differs:
+        out.append(f"■ {d.get('target', '')} {d.get('name', '')}".rstrip())
+        for field, v in (d.get("diffs") or {}).items():
+            out.append(f"   {field}")
+            out.append(f"      현재: {_short(v.get('현재'))}")
+            out.append(f"      변경: {_short(v.get('변경'))}")
+        out.append("")
+    return "\n".join(out)
+
+
 def _fmt_num(v) -> str:
     if isinstance(v, float) and v.is_integer():
         return str(int(v))
@@ -195,15 +213,24 @@ class App:
         return box.get("v")
 
     def confirm(self, question: str, env: dict) -> bool:
-        """계획 승인: 버튼을 누른 것으로 승인 (협의 #24). 계획 요약만 로그에 남긴다."""
+        """계획 승인: 버튼을 누른 것으로 승인 (협의 #24). 단, 모델에 이미 입력된 값과 다르면 현재 → 변경을 보여 주고 묻는다 (#26)."""
+        differs = (env.get("data", {}).get("plan") or {}).get("existing_differs") or []
+        if differs:
+            return bool(self._on_ui(lambda: self._dialog(
+                "기존 값과 다름", "모델에 이미 입력된 값과 다릅니다. 입력값으로 바꿀까요?", format_differs(differs),
+                ok_text="입력값으로 바꾸기", cancel_text="취소 (모델 그대로)")))
         self._ui_queue.put(lambda: self.write("[계획 — 버튼 실행으로 승인]\n" + summarize(env, limit=4000)))
         return True
 
     def ask(self, question: str, detail: dict) -> bool:
-        text = json.dumps(detail, ensure_ascii=False, indent=2, default=str)[:20000]
+        if detail.get("existing_differs"):  # 2차 하중케이스가 기존 값과 다름 (#26)
+            return bool(self._on_ui(lambda: self._dialog(
+                "기존 값과 다름", question, format_differs(detail["existing_differs"]),
+                ok_text="입력값으로 바꾸기", cancel_text="멈춤")))
+        text =json.dumps(detail, ensure_ascii=False, indent=2, default=str)[:20000]
         return bool(self._on_ui(lambda: self._dialog("실행 중 질문", question + "\n계속할까요?", text)))
 
-    def _dialog(self, title: str, question: str, body: str) -> bool:
+    def _dialog(self, title: str, question: str, body: str, ok_text: str = "계속", cancel_text: str = "멈춤") -> bool:
         win = tk.Toplevel(self.root)
         win.title(title)
         win.transient(self.root)
@@ -220,8 +247,8 @@ class App:
         def close(ok):
             res["ok"] = ok
             win.destroy()
-        ttk.Button(bar, text="계속", command=lambda: close(True)).pack(side="left", padx=6)
-        ttk.Button(bar, text="멈춤", command=lambda: close(False)).pack(side="left", padx=6)
+        ttk.Button(bar, text=ok_text, command=lambda: close(True)).pack(side="left", padx=6)
+        ttk.Button(bar, text=cancel_text, command=lambda: close(False)).pack(side="left", padx=6)
         win.protocol("WM_DELETE_WINDOW", lambda: close(False))
         self.root.wait_window(win)
         return res["ok"]

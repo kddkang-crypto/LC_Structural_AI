@@ -122,6 +122,8 @@ def make_block_plan(client: MidasClient, log: RunLog, desired_lines: list[str], 
         "changes": ([{"target": "유효강성 검토용 하중케이스", "action": "수정" if cur else "생성",
                       "diffs": {"하중케이스": {"현재": cur or [], "변경": desired_lines}}}] if changed else []),
         "no_change": not changed,
+        "existing_differs": ([{"target": "유효강성 검토용 하중케이스", "action": "수정",
+                               "diffs": {"하중케이스": {"현재": cur, "변경": desired_lines}}}] if changed and cur else []),
         "current_lines": cur, "desired_lines": desired_lines,
         "warnings": notes,
     }
