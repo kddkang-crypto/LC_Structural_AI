@@ -267,6 +267,33 @@ def _cmd_effstiff(args, step):
     return _run_with_client(step, lambda c, log: mgt_io.execute_block(c, log, plan, verifying), pass_log=True)
 
 
+def _cmd_pushover_run(args, step):
+    from lcs.workflows.pushover import run as prun
+    s = load_settings()
+    timeout = float(getattr(s.midas, "analysis_timeout_sec", 3600))
+    verifying = bool(args.verify_endpoints)
+    if args.approve:
+        plan = prun.load_plan(s.runs_dir, args.approve)
+        return _run_with_client(step, lambda c, log: prun.execute(c, log, plan, verifying, timeout_sec=timeout),
+                                pass_log=True)
+    env, code = _run_with_client(step + " plan",
+                                 lambda c, log: {"plan": prun.make_plan(c, log, args.period, args.skip_analysis)},
+                                 pass_log=True)
+    if code != EXIT_OK:
+        return env, code
+    plan = env["data"]["plan"]
+    if not args.interactive:
+        env["status"] = "needs_approval"
+        env["data"]["next"] = f"python -m lcs pushover run --approve {plan['plan_id']}" + (
+            " --verify-endpoints" if verifying else "")
+        return env, EXIT_NEEDS_APPROVAL
+    if not CONFIRM(f"위 순서로 푸시오버 해석을 실행할까요? (재현주기 {plan['recur_period']}년, Ie {plan['importance_factor']}) "
+                   "실행 중 마우스·키보드를 건드리지 마세요.", env):
+        env["status"] = "cancelled"
+        return env, EXIT_FAIL
+    return _run_with_client(step, lambda c, log: prun.execute(c, log, plan, verifying, timeout_sec=timeout), pass_log=True)
+
+
 def _cmd_seismic_run(args, step):
     from lcs.core.config import PROJECT_ROOT
     from lcs.workflows.seismic_loads import run as srun
@@ -518,6 +545,20 @@ def run(argv=None) -> tuple[dict, int]:
     gr2.add_argument("--approve", metavar="PLAN_ID", help="승인된 계획으로 실행 (질문이 생기면 멈춤)")
     gr2.add_argument("--interactive", action="store_true", help="콘솔에서 계획 승인과 중간 질문에 Y/N 으로 답하며 실행")
 
+    po = sub.add_parser("pushover", help="푸시오버 해석 (기존 C:\\midas_auto\\Pushover.py 의 API 판)")
+    po_sub = po.add_subparsers(dest="cmd", required=True)
+    po_sub.add_parser("check", help="푸시오버 준비 상태(해석조건·하중케이스·힌지)와 현재 결과(PO_DISP) 확인 (조회 전용)")
+    por = po_sub.add_parser("run", help="구조해석 → 힌지 초기화 → 푸시오버 해석 → 성능곡선(Ie 1.0) → 힌지 갱신 → 재해석 → 성능곡선(Ie 재현주기). "
+                                        "해석은 API, 힌지·성능곡선은 화면 자동조작 (승인 필요)")
+    por.add_argument("--period", choices=["1000", "1400", "2400"], default="1000",
+                     help="재현주기(년) → 중요도계수 Ie 1.0 / 1.2 / 1.5 (기존 Pushover.py 와 같음). 기본 1000")
+    por.add_argument("--skip-analysis", action="store_true", help="처음의 구조해석(/doc/ANAL)을 건너뜀 (해석 결과가 이미 최신일 때)")
+    gpo = por.add_mutually_exclusive_group()
+    gpo.add_argument("--approve", metavar="PLAN_ID", help="승인된 계획으로 실행")
+    gpo.add_argument("--interactive", action="store_true", help="콘솔에서 Y 입력으로 승인 후 바로 실행")
+    por.add_argument("--verify-endpoints", action="store_true",
+                     help="검증 전(candidate) 화면 자동조작·푸시오버 해석 API 를 허용하는 검증 실행")
+
     pn = sub.add_parser("snow", help="설하중 업무 (KDS 41 12 00 4장, MIDAS 변경 없음)")
     pn_sub = pn.add_subparsers(dest="cmd", required=True)
     pc2 = pn_sub.add_parser("calc", help="기본지상설하중 Sg 로 평지붕·경사·불균형·몰림적설 설하중 계산 (계산만)")
@@ -554,6 +595,11 @@ def run(argv=None) -> tuple[dict, int]:
             env, code = _cmd_excel(args, step)
         elif args.group == "snow":
             env, code = _cmd_snow(args, step)
+        elif args.group == "pushover" and args.cmd == "run":
+            env, code = _cmd_pushover_run(args, step)
+        elif args.group == "pushover" and args.cmd == "check":
+            from lcs.workflows.pushover.run import check as po_check
+            env, code = _run_with_client(step, po_check, pass_log=True)
         elif args.group == "seismic" and args.cmd == "run":
             env, code = _cmd_seismic_run(args, step)
         elif args.group == "seismic" and args.cmd == "check":

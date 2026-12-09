@@ -1,0 +1,33 @@
+{
+  "POLC": {
+    "1": {
+      "LCNAME": "PO_X(+)",
+      "DESC": "",
+      "INCRE_STEP": 100,
+      "bCONS_PDELTA": true,
+      "bUSEINITIAL": true,
+      "bREACOUTPUT": true,
+      "INCRE_METHOD": "DISP",
+      "STEPCTRLOPTION": "AUTO",
+      "INCFUNC_KEY": 0,
+      "STIFF_RATIO": 0,
+      "DISPCTRLOPTION": "NODE",
+      "GLOBAL_MAX_DISP": 0,
+      "MASTERNODE": 9999,
+      "MASTERDIRECTION": "DX",
+      "MASTERMAXDISP": 100,
+      "LOADPATTERNTYPE": "LOAD",
+      "LOADPATTERN": [
+        {
+          "LCNAME": "Ex_PO",
+          "SF": 1
+        }
+      ],
+      "bLIMITDEFORMANGLE": true,
+      "LIMITDEFORMANGLE": 10,
+      "bDRIFTMAX": true,
+      "bDRIFTCENTER": false,
+      "bDRIFTAVER": false
+    }
+  }
+}

@@ -1,0 +1,658 @@
+{
+  "PHGE": {
+    "73": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_CO_73",
+      "FIBER_KEY": 0
+    },
+    "74": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_CO_74",
+      "FIBER_KEY": 0
+    },
+    "75": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_CO_75",
+      "FIBER_KEY": 0
+    },
+    "76": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_CO_76",
+      "FIBER_KEY": 0
+    },
+    "77": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_CO_77",
+      "FIBER_KEY": 0
+    },
+    "78": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_CO_78",
+      "FIBER_KEY": 0
+    },
+    "241": {
+      "ID": 5,
+      "TYPE": "P-SPRING",
+      "HINGE_TYPE": "F1",
+      "FIBER_KEY": 0
+    },
+    "242": {
+      "ID": 5,
+      "TYPE": "P-SPRING",
+      "HINGE_TYPE": "F2",
+      "FIBER_KEY": 0
+    },
+    "243": {
+      "ID": 5,
+      "TYPE": "P-SPRING",
+      "HINGE_TYPE": "F3",
+      "FIBER_KEY": 0
+    },
+    "244": {
+      "ID": 5,
+      "TYPE": "P-SPRING",
+      "HINGE_TYPE": "F1",
+      "FIBER_KEY": 0
+    },
+    "245": {
+      "ID": 5,
+      "TYPE": "P-SPRING",
+      "HINGE_TYPE": "F2",
+      "FIBER_KEY": 0
+    },
+    "246": {
+      "ID": 5,
+      "TYPE": "P-SPRING",
+      "HINGE_TYPE": "F3",
+      "FIBER_KEY": 0
+    },
+    "388": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_CO_388",
+      "FIBER_KEY": 0
+    },
+    "389": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_CO_389",
+      "FIBER_KEY": 0
+    },
+    "390": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_CO_390",
+      "FIBER_KEY": 0
+    },
+    "391": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_CO_391",
+      "FIBER_KEY": 0
+    },
+    "392": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_CO_392",
+      "FIBER_KEY": 0
+    },
+    "393": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_CO_393",
+      "FIBER_KEY": 0
+    },
+    "472": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_CO_472",
+      "FIBER_KEY": 0
+    },
+    "473": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_CO_473",
+      "FIBER_KEY": 0
+    },
+    "474": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_CO_474",
+      "FIBER_KEY": 0
+    },
+    "475": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_CO_475",
+      "FIBER_KEY": 0
+    },
+    "476": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_CO_476",
+      "FIBER_KEY": 0
+    },
+    "477": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_CO_477",
+      "FIBER_KEY": 0
+    },
+    "617": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_BE_617",
+      "FIBER_KEY": 0
+    },
+    "618": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_BE_618",
+      "FIBER_KEY": 0
+    },
+    "619": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_BE_619",
+      "FIBER_KEY": 0
+    },
+    "620": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_BE_620",
+      "FIBER_KEY": 0
+    },
+    "621": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_BE_621",
+      "FIBER_KEY": 0
+    },
+    "622": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_BE_622",
+      "FIBER_KEY": 0
+    },
+    "623": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_BE_623",
+      "FIBER_KEY": 0
+    },
+    "624": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_BE_624",
+      "FIBER_KEY": 0
+    },
+    "625": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_BE_625",
+      "FIBER_KEY": 0
+    },
+    "626": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_BE_626",
+      "FIBER_KEY": 0
+    },
+    "627": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_BE_627",
+      "FIBER_KEY": 0
+    },
+    "761": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_BE_761",
+      "FIBER_KEY": 0
+    },
+    "762": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_BE_762",
+      "FIBER_KEY": 0
+    },
+    "763": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_BE_763",
+      "FIBER_KEY": 0
+    },
+    "764": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_BE_764",
+      "FIBER_KEY": 0
+    },
+    "765": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_BE_765",
+      "FIBER_KEY": 0
+    },
+    "766": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_BE_766",
+      "FIBER_KEY": 0
+    },
+    "767": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_BE_767",
+      "FIBER_KEY": 0
+    },
+    "768": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_BE_768",
+      "FIBER_KEY": 0
+    },
+    "769": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_BE_769",
+      "FIBER_KEY": 0
+    },
+    "770": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_BE_770",
+      "FIBER_KEY": 0
+    },
+    "771": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_BE_771",
+      "FIBER_KEY": 0
+    },
+    "905": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_BE_905",
+      "FIBER_KEY": 0
+    },
+    "906": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_BE_906",
+      "FIBER_KEY": 0
+    },
+    "907": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_BE_907",
+      "FIBER_KEY": 0
+    },
+    "908": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_BE_908",
+      "FIBER_KEY": 0
+    },
+    "909": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_BE_909",
+      "FIBER_KEY": 0
+    },
+    "910": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_BE_910",
+      "FIBER_KEY": 0
+    },
+    "911": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_BE_911",
+      "FIBER_KEY": 0
+    },
+    "912": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_BE_912",
+      "FIBER_KEY": 0
+    },
+    "914": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_BE_914",
+      "FIBER_KEY": 0
+    },
+    "915": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_BE_915",
+      "FIBER_KEY": 0
+    },
+    "918": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_CO_918",
+      "FIBER_KEY": 0
+    },
+    "919": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_CO_919",
+      "FIBER_KEY": 0
+    },
+    "920": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_CO_920",
+      "FIBER_KEY": 0
+    },
+    "921": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_CO_921",
+      "FIBER_KEY": 0
+    },
+    "928": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_BE_928",
+      "FIBER_KEY": 0
+    },
+    "929": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_BE_929",
+      "FIBER_KEY": 0
+    },
+    "930": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_BE_930",
+      "FIBER_KEY": 0
+    },
+    "931": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "C_BE_931",
+      "FIBER_KEY": 0
+    },
+    "1129": {
+      "ID": 3,
+      "TYPE": "TRUSS",
+      "HINGE_TYPE": "U_MS_1129",
+      "FIBER_KEY": 0
+    },
+    "1130": {
+      "ID": 3,
+      "TYPE": "TRUSS",
+      "HINGE_TYPE": "U_MS_1130",
+      "FIBER_KEY": 0
+    },
+    "1131": {
+      "ID": 3,
+      "TYPE": "TRUSS",
+      "HINGE_TYPE": "U_MS_1131",
+      "FIBER_KEY": 0
+    },
+    "1132": {
+      "ID": 3,
+      "TYPE": "TRUSS",
+      "HINGE_TYPE": "U_MS_1132",
+      "FIBER_KEY": 0
+    },
+    "1133": {
+      "ID": 3,
+      "TYPE": "TRUSS",
+      "HINGE_TYPE": "U_MS_1133",
+      "FIBER_KEY": 0
+    },
+    "1134": {
+      "ID": 3,
+      "TYPE": "TRUSS",
+      "HINGE_TYPE": "U_MS_1134",
+      "FIBER_KEY": 0
+    },
+    "1135": {
+      "ID": 3,
+      "TYPE": "TRUSS",
+      "HINGE_TYPE": "U_MS_1135",
+      "FIBER_KEY": 0
+    },
+    "1136": {
+      "ID": 3,
+      "TYPE": "TRUSS",
+      "HINGE_TYPE": "U_MS_1136",
+      "FIBER_KEY": 0
+    },
+    "1137": {
+      "ID": 3,
+      "TYPE": "TRUSS",
+      "HINGE_TYPE": "U_MS_1137",
+      "FIBER_KEY": 0
+    },
+    "1138": {
+      "ID": 3,
+      "TYPE": "TRUSS",
+      "HINGE_TYPE": "U_MS_1138",
+      "FIBER_KEY": 0
+    },
+    "1139": {
+      "ID": 3,
+      "TYPE": "TRUSS",
+      "HINGE_TYPE": "U_MS_1139",
+      "FIBER_KEY": 0
+    },
+    "1140": {
+      "ID": 3,
+      "TYPE": "TRUSS",
+      "HINGE_TYPE": "U_MS_1140",
+      "FIBER_KEY": 0
+    },
+    "1141": {
+      "ID": 3,
+      "TYPE": "TRUSS",
+      "HINGE_TYPE": "U_MS_1141",
+      "FIBER_KEY": 0
+    },
+    "1142": {
+      "ID": 3,
+      "TYPE": "TRUSS",
+      "HINGE_TYPE": "U_MS_1142",
+      "FIBER_KEY": 0
+    },
+    "1143": {
+      "ID": 3,
+      "TYPE": "TRUSS",
+      "HINGE_TYPE": "U_MS_1143",
+      "FIBER_KEY": 0
+    },
+    "1144": {
+      "ID": 3,
+      "TYPE": "TRUSS",
+      "HINGE_TYPE": "U_MS_1144",
+      "FIBER_KEY": 0
+    },
+    "1151": {
+      "ID": 3,
+      "TYPE": "TRUSS",
+      "HINGE_TYPE": "S_TR_1151",
+      "FIBER_KEY": 0
+    },
+    "1152": {
+      "ID": 3,
+      "TYPE": "TRUSS",
+      "HINGE_TYPE": "S_TR_1152",
+      "FIBER_KEY": 0
+    },
+    "1153": {
+      "ID": 3,
+      "TYPE": "TRUSS",
+      "HINGE_TYPE": "S_TR_1153",
+      "FIBER_KEY": 0
+    },
+    "1155": {
+      "ID": 3,
+      "TYPE": "TRUSS",
+      "HINGE_TYPE": "S_TR_1155",
+      "FIBER_KEY": 0
+    },
+    "1156": {
+      "ID": 3,
+      "TYPE": "TRUSS",
+      "HINGE_TYPE": "S_TR_1156",
+      "FIBER_KEY": 0
+    },
+    "1158": {
+      "ID": 3,
+      "TYPE": "TRUSS",
+      "HINGE_TYPE": "S_TR_1158",
+      "FIBER_KEY": 0
+    },
+    "1159": {
+      "ID": 3,
+      "TYPE": "TRUSS",
+      "HINGE_TYPE": "S_TR_1159",
+      "FIBER_KEY": 0
+    },
+    "1161": {
+      "ID": 3,
+      "TYPE": "TRUSS",
+      "HINGE_TYPE": "S_TR_1161",
+      "FIBER_KEY": 0
+    },
+    "1168": {
+      "ID": 3,
+      "TYPE": "TRUSS",
+      "HINGE_TYPE": "U_MS_1168",
+      "FIBER_KEY": 0
+    },
+    "1169": {
+      "ID": 3,
+      "TYPE": "TRUSS",
+      "HINGE_TYPE": "U_MS_1169",
+      "FIBER_KEY": 0
+    },
+    "1170": {
+      "ID": 3,
+      "TYPE": "TRUSS",
+      "HINGE_TYPE": "U_MS_1170",
+      "FIBER_KEY": 0
+    },
+    "1171": {
+      "ID": 3,
+      "TYPE": "TRUSS",
+      "HINGE_TYPE": "U_MS_1171",
+      "FIBER_KEY": 0
+    },
+    "1172": {
+      "ID": 3,
+      "TYPE": "TRUSS",
+      "HINGE_TYPE": "U_MS_1172",
+      "FIBER_KEY": 0
+    },
+    "1173": {
+      "ID": 3,
+      "TYPE": "TRUSS",
+      "HINGE_TYPE": "U_MS_1173",
+      "FIBER_KEY": 0
+    },
+    "1174": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "S_CO_1174",
+      "FIBER_KEY": 0
+    },
+    "1175": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "S_CO_1175",
+      "FIBER_KEY": 0
+    },
+    "1179": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "S_CO_1179",
+      "FIBER_KEY": 0
+    },
+    "1180": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "S_CO_1180",
+      "FIBER_KEY": 0
+    },
+    "1181": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "S_CO_1181",
+      "FIBER_KEY": 0
+    },
+    "1182": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "S_CO_1182",
+      "FIBER_KEY": 0
+    },
+    "1183": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "S_BE_1183",
+      "FIBER_KEY": 0
+    },
+    "1184": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "S_BE_1184",
+      "FIBER_KEY": 0
+    },
+    "1185": {
+      "ID": 1,
+      "TYPE": "BEAM",
+      "HINGE_TYPE": "S_BE_1185",
+      "FIBER_KEY": 0
+    },
+    "1186": {
+      "ID": 3,
+      "TYPE": "TRUSS",
+      "HINGE_TYPE": "S_TR_1186",
+      "FIBER_KEY": 0
+    },
+    "1188": {
+      "ID": 3,
+      "TYPE": "TRUSS",
+      "HINGE_TYPE": "S_TR_1188",
+      "FIBER_KEY": 0
+    },
+    "1189": {
+      "ID": 3,
+      "TYPE": "TRUSS",
+      "HINGE_TYPE": "S_TR_1189",
+      "FIBER_KEY": 0
+    },
+    "1191": {
+      "ID": 3,
+      "TYPE": "TRUSS",
+      "HINGE_TYPE": "S_TR_1191",
+      "FIBER_KEY": 0
+    },
+    "1192": {
+      "ID": 3,
+      "TYPE": "TRUSS",
+      "HINGE_TYPE": "S_TR_1192",
+      "FIBER_KEY": 0
+    },
+    "1194": {
+      "ID": 3,
+      "TYPE": "TRUSS",
+      "HINGE_TYPE": "S_TR_1194",
+      "FIBER_KEY": 0
+    }
+  }
+}

@@ -1,0 +1,81 @@
+{
+  "POGD": {
+    "1": {
+      "GEOMNONLINEAR_TYPE": "NONE",
+      "INITLOADMETHOD": "PERFORM_ANAL",
+      "INITLOAD": [
+        {
+          "LC_NAME": "DL",
+          "LC_TYPE": "ST",
+          "SF": 1
+        },
+        {
+          "LC_NAME": "LL",
+          "LC_TYPE": "ST",
+          "SF": 0.25
+        }
+      ],
+      "bCONSIGNOREELEM": true,
+      "NONL_OPT": {
+        "bPERMITFAIL": true,
+        "SUBSTEP": 15,
+        "MAXITER": 15,
+        "bDISPLNORM": true,
+        "DISPLNORM": 0.001,
+        "bFORCENORM": false,
+        "FORCENORM": 0.001,
+        "bENERGYNORM": false,
+        "ENERGYNORM": 0.001,
+        "bSHEARYIELDSTOP": false,
+        "BSHEARYIELDSTOPBEAM": true,
+        "bSHEARYIELDSTOPWALL": false,
+        "bAXIALYIELDSTOP": false,
+        "bAXIALYIELDSTOPBEAM": true,
+        "bAXIALYIELDSTOPWALL": false,
+        "bAXIALYIELDSTOPTRUSS": false,
+        "bSUPPORTDZDIRSTOP": false,
+        "bSUPPORTSTOPUPLIFTING": false,
+        "bSUPPORTSTOPCOLLAPSE": false
+      },
+      "PHOP_OPT": {
+        "bCONSREBARAREA1D": false,
+        "BEAM_CORE_SIZE": "EQUAL",
+        "BEAM_CORE_DIV_Y": 15,
+        "BEAM_CORE_DIV_Z": 15,
+        "BEAM_COVER_SIZE": "EQUAL",
+        "BEAM_COVER_DIV_Y": 15,
+        "BEAM_COVER_DIV_Z": 15,
+        "bCONSREBARAREAWALL": false,
+        "bWALLCONSOUT": false,
+        "WALL_CORE_SIZE": "AUTO",
+        "WALL_CORE_DIV_Z": 8,
+        "WALL_CORE_DIV_Y": 1,
+        "WALL_COVER_SIZE": "AUTO",
+        "WALL_COVER_DIV_Z": 8,
+        "WALL_COVER_DIV_Y": 1,
+        "SHEAR_R": 0.4,
+        "bASSIGNBYMEMBER": true,
+        "bTRI_SYM": true,
+        "TRI_TENS_A1": 0.1,
+        "TRI_TENS_A2": 0.05,
+        "TRI_COMP_A1": 0.1,
+        "TRI_COMP_A2": 0.05,
+        "bBI_SYM": true,
+        "BI_TENS_A1": 0.05,
+        "BI_COMP_A1": 0.05,
+        "PSPR_APPLY_TYPE": "APPLY",
+        "ELNK_APPLY_TYPE": "APPLY",
+        "bUSEAUTOCALCREFERENCE": true,
+        "RCDGNCODE": "MOE2019",
+        "LOC_BEAM": "I",
+        "LOC_COLUMN": "I",
+        "CONFIDENCE": 1,
+        "bBUCKLING": false,
+        "bCALCAXIALFORCE": true
+      },
+      "NODECONNECTIVITY": "FIXED",
+      "bSHOWGRAPHAFTER": true,
+      "bSHOWGRAPGHDURING": true
+    }
+  }
+}

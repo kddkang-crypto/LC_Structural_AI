@@ -339,6 +339,98 @@
       "verified_version": "GEN NX 2026",
       "purpose": "API 가 아닌 화면 자동조작: MGT Command Shell(Ctrl+F12)로 MGT 텍스트 실행 (lcs/midas/gui_shell.py). 유효강성 검토용 하중케이스 입력 전용. 결과는 MGT 내보내기로 재확인",
       "note": "기존 프로그램과 같은 조작 순서. 실행 중 마우스·키보드를 건드리지 않는다. 검증: run 20261203-160016 (유효강성 블록 생성, 다른 블록 변화 없음)"
+    },
+    {
+      "method": "GET",
+      "path": "/db/POGD",
+      "kind": "read",
+      "status": "verified",
+      "probe": true,
+      "purpose": "푸시오버 해석 조건(Pushover Analysis Control Data) 조회 — 푸시오버 준비 확인",
+      "note": "MIDAS JSON Manual (support.midasuser.com, 2026-12-09 확인). 검증: 초기하중 DL×1·LL×0.25, bSHOWGRAPHAFTER=true (run 20261209-145108)",
+      "verified_date": "2026-12-09",
+      "verified_version": "GEN NX 2026"
+    },
+    {
+      "method": "GET",
+      "path": "/db/POGD-M1",
+      "kind": "read",
+      "status": "rejected",
+      "probe": true,
+      "purpose": "푸시오버 Global Control (새 형식) 조회",
+      "note": "MIDAS JSON Manual (support.midasuser.com, 2026-12-09 확인). GEN NX 2026 에서 404 (run 20261209-145108)"
+    },
+    {
+      "method": "GET",
+      "path": "/db/POLC",
+      "kind": "read",
+      "status": "verified",
+      "probe": true,
+      "purpose": "푸시오버 하중케이스 목록 조회 (이름·제어절점·목표변위)",
+      "note": "MIDAS JSON Manual (support.midasuser.com, 2026-12-09 확인). 검증: PO_X(+) 절점 9999 DX 100mm 100 step (run 20261209-145108)",
+      "verified_date": "2026-12-09",
+      "verified_version": "GEN NX 2026"
+    },
+    {
+      "method": "GET",
+      "path": "/db/POLC-M1",
+      "kind": "read",
+      "status": "rejected",
+      "probe": true,
+      "purpose": "푸시오버 하중케이스 (새 형식) 조회",
+      "note": "MIDAS JSON Manual (support.midasuser.com, 2026-12-09 확인). GEN NX 2026 에서 404 (run 20261209-145108)"
+    },
+    {
+      "method": "GET",
+      "path": "/db/PHGE",
+      "kind": "read",
+      "status": "verified",
+      "probe": true,
+      "large": true,
+      "purpose": "푸시오버 힌지 할당 조회 (힌지가 할당되어 있는지 확인)",
+      "note": "MIDAS JSON Manual (support.midasuser.com, 2026-12-09 확인). 검증: 109개 BEAM 67·TRUSS 36·P-SPRING 6 (run 20261209-145108)",
+      "verified_date": "2026-12-09",
+      "verified_version": "GEN NX 2026"
+    },
+    {
+      "method": "POST",
+      "path": "/post/TEXT",
+      "kind": "read",
+      "status": "verified",
+      "purpose": "푸시오버 결과 텍스트(PO_DISP: 단계별 절점 변위) 조회 — 푸시오버 해석 결과 확인",
+      "note": "MIDAS JSON Manual (support.midasuser.com, 2026-12-09 확인). EXPORT_PATH 에 JSON 파일로도 저장됨. 검증: PO_DISP: STEP 이 없으면 'Wrong Field'·'DTO_TEXT_REQUEST.STEP 데이터가 존재하지 않습니다'. STEP 포함 시 100행 (run 20261209-151418_pushover_run)",
+      "verified_date": "2026-12-09",
+      "verified_version": "GEN NX 2026"
+    },
+    {
+      "method": "POST",
+      "path": "/doc/ANAL:PUSHOVER",
+      "kind": "analysis",
+      "status": "verified",
+      "purpose": "푸시오버 해석 실행: 실제 호출은 POST /doc/ANAL {Argument:{TYPE:'Pushover'}}. 일반 해석(/doc/ANAL verified)과 구분해 검증하기 위한 항목",
+      "note": "MIDAS JSON Manual (support.midasuser.com, 2026-12-09 확인) 'Perform Analysis' 예시. 검증: POST /doc/ANAL {TYPE:Pushover} 4.5초·7.3초, 성능평가(Seismic Perform.) 결과까지 생김. 뒤에 일반 Pushover Curve 창 2개가 자동으로 뜸 (run 20261209-151418_pushover_run)",
+      "verified_date": "2026-12-09",
+      "verified_version": "GEN NX 2026"
+    },
+    {
+      "method": "GUI",
+      "path": "PUSHOVER_HINGE",
+      "kind": "write",
+      "status": "verified",
+      "purpose": "API 가 아닌 화면 자동조작: Pushover 탭 → 평가 단계 '2nd Eval.(Pushover)' 선택 → Initialize / Update Pushover Hinge Properties (lcs/workflows/pushover/screen.py). JSON 매뉴얼에 힌지 초기화·갱신 API 없음",
+      "note": "기존 C:\\midas_auto\\Pushover.py 와 같은 조작 순서. 검증: Evaluation Type Pushover(GEN NX 2026 목록: Linear Eval./m-Factor/Pushover) → Initialize OK, Update OK (run 20261209-151418_pushover_run)",
+      "verified_date": "2026-12-09",
+      "verified_version": "GEN NX 2026"
+    },
+    {
+      "method": "GUI",
+      "path": "PUSHOVER_CURVE",
+      "kind": "write",
+      "status": "verified",
+      "purpose": "API 가 아닌 화면 자동조작: Pushover Curve 대화상자 — 이력모델 Strength Degrading, 층간변위 추가 Step 삭제, 설계스펙트럼 중요도계수 Ie, Draw (성능점). JSON 매뉴얼에 해당 API 없음",
+      "note": "기존 C:\\midas_auto\\Pushover.py 와 같은 조작 순서. 검증: Seismic Perform. > Pushover Curve, Strength Degrading, 추가 Step 1건 삭제, Ie 입력, Draw. 성능점 Step 15, V 1062 kN, D 15.2 mm. Ie 는 1.0 만 시험 (run 20261209-151418_pushover_run)",
+      "verified_date": "2026-12-09",
+      "verified_version": "GEN NX 2026"
     }
   ]
 }

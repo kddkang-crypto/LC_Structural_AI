@@ -145,3 +145,34 @@ run: 20261202-170751_midas_probe · 모델: 00_Pushover_Seismic_Loads.xlsm 대�
 
 - SPFC 의 `VAL.R_` 와 aFUNC 값(이미 IE/R 반영)의 관계: R=1 이라 이중 적용 여부를 판별할 수 없음 (협의 #17). R≠1 시험 모델로 확인 필요
 - 모델 지문은 현재 UNIT+STOR 해시. 하중·스펙트럼 변경은 감지하지 못하므로 P3 에서 대상 엔드포인트를 확장
+
+## 푸시오버 엔드포인트 (2026-12-09, GEN NX 2026) — run 20261209-145108_midas_probe, 20261209-145346_pushover_check
+
+근거: MIDAS JSON Manual (support.midasuser.com, Online Help_MIDAS API > JSON Manual, 2026-12-09 확인).
+푸시오버 실행은 `POST /doc/ANAL {"Argument":{"TYPE":"Pushover"}}` (매뉴얼 'Perform Analysis' 예시).
+매뉴얼에 없는 기능: 평가 단계(Pre/1st/2nd Eval.) 선택, Initialize/Update Pushover Hinge Properties,
+Pushover Curve 대화상자(이력모델·Additional Step·설계스펙트럼 Ie·Draw·성능점) → 화면 자동조작(GUI PUSHOVER_HINGE / PUSHOVER_CURVE).
+
+| 엔드포인트 | 결과 | 비고 |
+| --- | --- | --- |
+| GET /db/POGD | 확인 | 초기하중 DL×1·LL×0.25 (PERFORM_ANAL), bSHOWGRAPHAFTER=true |
+| GET /db/POLC | 확인 | PO_X(+): DISP 제어, 절점 9999 DX 100mm, 100 step, 하중 Ex_PO |
+| GET /db/PHGE | 확인 | 109개 (BEAM 67, TRUSS 36, P-SPRING 6) |
+| GET /db/POGD-M1, /db/POLC-M1 | 404 | 매뉴얼의 새 형식(-M1)은 이 버전에 없음 |
+| POST /post/TEXT (PO_DISP) | 확인 | STEP{FROM,TO,STEPS} 이 필수. 없으면 "Wrong Field" + 메시지 창 "DTO_TEXT_REQUEST.STEP 데이터가 존재하지 않습니다". 넣으면 100행 |
+| POST /doc/ANAL (TYPE Pushover) | 확인 | 4~7초. Seismic Perform. 성능평가 결과(Pushover Curve·성능점)까지 생김 |
+| GUI PUSHOVER_HINGE / PUSHOVER_CURVE | 확인 | 아래 검증 실행 참고 |
+
+- MGT 내보내기에는 푸시오버 블록(*PUSHOVER-CTRL 등)이 나오지 않았다 (API 로는 POGD·POLC·PHGE 가 읽힘)
+
+### 검증 실행 (2026-12-09, GEN NX 2026, `pushover run --verify-endpoints`)
+
+| run | 결과 |
+| --- | --- |
+| 20261209-145802 | 구조해석(API) 성공. Pushover 탭에 평가 단계 드롭다운 없음 → 멈춤. 기존 좌표 (873,40) 은 Seismic Perform. 탭 |
+| 20261209-150002 | Seismic Perform. 탭 열림. Evaluation Type 이 "Linear Eval." 이라 기존 이미지(Pre/1st/2nd Eval.)와 안 맞아 멈춤. 목록 = Linear Eval. / m-Factor / Pushover |
+| 20261209-150801 | 평가 단계·힌지 초기화(화면)·푸시오버 해석(API) 성공. API 해석 뒤 자동으로 뜨는 일반 Pushover Curve 창(FEMA440/EC8, 성능점·설계스펙트럼 꺼짐)을 성능평가 창으로 잘못 알아봐 멈춤. 창을 닫자 Seismic Perform. > Pushover Curve 로 성능평가 창이 열리고 성능점이 있었음 |
+| **20261209-151418** | **7단계 모두 성공 (55초)**. 해석 3회 API(3.8·4.5·7.3초), 화면: 힌지 초기화 → 성능곡선(Strength Degrading 이미 선택, 추가 Step 1건 삭제, Ie 1.0, Draw, OK) → 힌지 갱신 → 성능곡선(Ie 1.0, Draw). 최종 성능점 Step 15, V 1062 kN, D 15.2 mm (final_screen.png). PO_DISP 100행 |
+
+- Ie 는 1.0 만 시험했다 (계획 재현주기 1000년). 1.2·1.5 입력이 실제 값으로 바뀌는지는 1400·2400년으로 한 번 확인 필요
+- 실행 후 모델은 저장되지 않은 상태(제목 *)

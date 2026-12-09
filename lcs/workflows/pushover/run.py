@@ -1,0 +1,309 @@
+"""푸시오버 해석 흐름 (기존 C:\\midas_auto\\Pushover.py 를 API 중심으로 다시 만든 것).
+
+기존 프로그램의 순서와 이번 구현의 방식
+| # | 단계                                              | 기존       | 이번                                    |
+| 1 | 구조해석 (F5)                                      | 화면       | API  POST /doc/ANAL (verified)          |
+| 2 | 평가 단계 2nd Eval.(Pushover) + 힌지 초기화         | 화면(좌표) | 화면(이미지) GUI PUSHOVER_HINGE          |
+| 3 | 푸시오버 해석 (Perform Pushover Analysis - All)     | 화면       | API  POST /doc/ANAL {TYPE: Pushover}    |
+| 4 | 성능곡선: 이력모델·추가 Step 삭제·Ie=1.0·Draw·닫기  | 화면       | 화면 GUI PUSHOVER_CURVE                  |
+| 5 | Update Pushover Hinge Properties                   | 화면       | 화면 GUI PUSHOVER_HINGE                  |
+| 6 | 푸시오버 해석 (2회차)                               | 화면       | API  POST /doc/ANAL {TYPE: Pushover}    |
+| 7 | 성능곡선: Ie = 재현주기 계수 · Draw                  | 화면       | 화면 GUI PUSHOVER_CURVE                  |
+추가 (API): 계획 때 푸시오버 해석조건(POGD)·하중케이스(POLC)·힌지 할당(PHGE)을 읽어 준비 여부를 확인하고,
+푸시오버 해석 뒤 PO_DISP 결과(제어절점 단계별 변위)를 읽어 결과가 생겼는지 확인한다.
+
+재현주기 → 중요도계수(Ie): 기존 Pushover.py 의 값 그대로 (1000년 1.0, 1400년 1.2, 2400년 1.5).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import time
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from lcs.core.runlog import RunLog
+from lcs.midas.client import MidasClient
+from lcs.midas.errors import LcsError
+from lcs.midas.services import connection
+from lcs.workflows.pushover import screen as scr
+
+PLAN_VALID_MINUTES = 60
+ACTION = "pushover_run"
+ANAL_PUSHOVER_KEY = ("POST", "/doc/ANAL:PUSHOVER")
+
+# 기존 C:\midas_auto\Pushover.py get_recur_period_factor()
+RECUR_FACTORS = {"1000": "1.0", "1400": "1.2", "2400": "1.5"}
+FIRST_PASS_FACTOR = "1.0"   # 기존: Update 전 중요도계수 1.0
+
+
+class PushoverNotReady(LcsError):
+    code = "PUSHOVER_NOT_READY"
+
+
+class PlanError(LcsError):
+    code = "PLAN_INVALID"
+
+
+def normalize_period(period) -> str:
+    p = str(period).strip().replace("년", "")
+    if p not in RECUR_FACTORS:
+        raise PlanError(f"지원하지 않는 재현주기입니다: {period} (1000·1400·2400)", {"period": period})
+    return p
+
+
+# ---------------------------------------------------------------------- 조회
+def read_setup(client: MidasClient) -> dict:
+    """POGD·POLC·PHGE 를 읽어 푸시오버 준비 상태를 요약한다 (조회 전용)."""
+    out = {"warnings": [], "raw_fingerprint": None}
+    raw = {}
+    pogd = connection._records(client.get("/db/POGD"), "POGD")
+    polc = connection._records(client.get("/db/POLC"), "POLC")
+    phge = connection._records(client.get("/db/PHGE"), "PHGE")
+    raw.update(POGD=pogd, POLC=polc, PHGE=phge)
+
+    g = next(iter(pogd.values()), None)
+    out["control"] = None if not g else {
+        "geometric_nonlinear": g.get("GEOMNONLINEAR_TYPE"),
+        "initial_load_method": g.get("INITLOADMETHOD"),
+        "initial_load": [f"{x.get('LC_NAME')}×{x.get('SF')}" for x in g.get("INITLOAD") or []],
+        "show_graph_after": g.get("bSHOWGRAPHAFTER"),
+    }
+    out["load_cases"] = [{
+        "name": c.get("LCNAME"),
+        "steps": c.get("INCRE_STEP"),
+        "method": c.get("INCRE_METHOD"),
+        "control_node": c.get("MASTERNODE"),
+        "direction": c.get("MASTERDIRECTION"),
+        "target_disp": c.get("MASTERMAXDISP"),
+        "pattern": [p.get("LCNAME") or p.get("MODE") or p.get("DIR") for p in c.get("LOADPATTERN") or []],
+        "use_initial_load": c.get("bUSEINITIAL"),
+    } for c in polc.values()]
+    types: dict[str, int] = {}
+    for h in phge.values():
+        t = h.get("TYPE", "?")
+        types[t] = types.get(t, 0) + 1
+    out["hinges"] = {"count": len(phge), "by_element_type": types}
+
+    if not g:
+        out["warnings"].append({"code": "NO_PUSHOVER_CONTROL", "message": "푸시오버 해석조건(Pushover Global Control)이 없습니다."})
+    if not polc:
+        out["warnings"].append({"code": "NO_PUSHOVER_LOAD_CASE", "message": "푸시오버 하중케이스가 없습니다."})
+    if not phge:
+        out["warnings"].append({"code": "NO_PUSHOVER_HINGE", "message": "푸시오버 힌지가 할당되어 있지 않습니다."})
+    out["raw_fingerprint"] = hashlib.sha256(
+        json.dumps(raw, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
+    return out
+
+
+def read_results(client: MidasClient, out_dir: Path, load_cases: list[dict]) -> dict:
+    """하중케이스별 제어절점 PO_DISP(단계별 변위)를 읽어 결과가 있는지, 마지막 단계 변위가 얼마인지 요약.
+
+    /post/TEXT 는 candidate(조회). 실패해도 흐름을 멈추지 않도록 호출한 쪽에서 경고로 다룬다.
+    """
+    rows_out, warns = [], []
+    for lc in load_cases:
+        node = lc.get("control_node")
+        name = lc.get("name")
+        if not node:
+            warns.append({"code": "NO_CONTROL_NODE", "message": f"{name}: 제어절점이 없어 결과 확인을 건너뜁니다."})
+            continue
+        arg = {"TEXT_TYPE": "PO_DISP",
+               "EXPORT_PATH": str(Path(out_dir) / f"PO_DISP_{_safe(name)}.json"),
+               "UNIT": {"FORCE": "KN", "DIST": "MM"},
+               "STYLES": {"FORMAT": "Fixed", "PLACE": 6},
+               "COMPONENTS": ["Node", "Load", "Step", "Dx", "Dy", "Dz", "Rx", "Ry", "Rz"],
+               "NODE_ELEMS": {"KEYS": [int(node)]},
+               "PO_CASE_NAME": [name],
+               # STEP 이 없으면 MIDAS 메시지 창에 "DTO_TEXT_REQUEST.STEP 데이터가 존재하지 않습니다" (2026-12-09 실측)
+               "STEP": {"FROM": 1, "TO": int(lc.get("steps") or 100), "STEPS": 1},
+               "REF_PT": "Ground"}
+        try:
+            resp = client.request("POST", "/post/TEXT", {"Argument": arg})
+        except LcsError as e:
+            warns.append({"step": f"PO_DISP {name}", **e.to_dict()})
+            continue
+        rows_out.append(summarize_po_disp(resp, name, lc.get("direction")))
+    return {"cases": rows_out, "warnings": warns}
+
+
+def summarize_po_disp(resp, case: str, direction: str | None) -> dict:
+    tbl = (resp or {}).get("PO_DISP") if isinstance(resp, dict) else None
+    if not isinstance(tbl, dict):
+        return {"case": case, "rows": 0, "note": "응답에 PO_DISP 표가 없습니다."}
+    head = tbl.get("HEAD") or []
+    data = tbl.get("DATA") or []
+    comp = (direction or "DX").capitalize()   # DX → Dx
+    out = {"case": case, "rows": len(data), "unit": tbl.get("DIST")}
+    if data and comp in head and "Step" in head:
+        i, s = head.index(comp), head.index("Step")
+        last = data[-1]
+        try:
+            out["last_step"] = int(float(last[s]))
+            out[f"last_{comp}"] = float(last[i])
+            out[f"max_abs_{comp}"] = max(abs(float(r[i])) for r in data)
+        except (ValueError, IndexError):
+            pass
+    return out
+
+
+def _safe(name: str) -> str:
+    return "".join(ch if ch.isalnum() else "_" for ch in str(name))
+
+
+# ---------------------------------------------------------------------- 계획
+def make_plan(client: MidasClient, log: RunLog, period, skip_analysis: bool = False) -> dict:
+    period = normalize_period(period)
+    st = connection.status(client)
+    setup = read_setup(client)
+    blocking = [w for w in setup["warnings"] if w["code"] in ("NO_PUSHOVER_LOAD_CASE", "NO_PUSHOVER_HINGE")]
+    factor = RECUR_FACTORS[period]
+    steps = []
+    if not skip_analysis:
+        steps.append({"step": "구조해석", "via": "API POST /doc/ANAL", "effect": "해석 결과 새로 만듦 (모델 입력 변경 없음)"})
+    steps += [
+        {"step": "평가 단계(Evaluation Type) Pushover 선택 + Initialize Pushover Hinge Properties",
+         "via": "화면 GUI PUSHOVER_HINGE", "effect": "푸시오버 힌지 특성 초기화 (모델 변경)"},
+        {"step": "푸시오버 해석 1회차", "via": "API POST /doc/ANAL {TYPE: Pushover}", "effect": "푸시오버 결과 새로 만듦"},
+        {"step": f"성능곡선(자동으로 뜬 일반 창 닫고 Seismic Perform. > Pushover Curve): 이력모델 Strength Degrading · 층간변위 추가 Step 전부 삭제 · Ie = {FIRST_PASS_FACTOR} · Draw · 닫기",
+         "via": "화면 GUI PUSHOVER_CURVE", "effect": "성능곡선 설정 변경"},
+        {"step": "Update Pushover Hinge Properties (목록 마지막 항목)", "via": "화면 GUI PUSHOVER_HINGE",
+         "effect": "1회차 결과로 힌지 특성 갱신 (모델 변경)"},
+        {"step": "푸시오버 해석 2회차", "via": "API POST /doc/ANAL {TYPE: Pushover}", "effect": "푸시오버 결과 새로 만듦"},
+        {"step": f"성능곡선(Seismic Perform. > Pushover Curve): Ie = {factor} (재현주기 {period}년) · Draw", "via": "화면 GUI PUSHOVER_CURVE",
+         "effect": "성능점 표시 (창은 열어 둠)"},
+    ]
+    warnings = list(setup["warnings"])
+    warnings.append({"code": "GUI_AUTOMATION",
+                     "message": "실행 중 MIDAS 화면을 자동으로 조작합니다. 끝날 때까지 마우스·키보드를 건드리지 마세요. "
+                                "중단: 마우스를 화면 왼쪽 위 모서리로 옮기거나 ESC"})
+    plan = {
+        "plan_id": log.run_id,
+        "action": ACTION,
+        "created": datetime.now().isoformat(timespec="seconds"),
+        "valid_until": (datetime.now() + timedelta(minutes=PLAN_VALID_MINUTES)).isoformat(timespec="seconds"),
+        "recur_period": period,
+        "importance_factor": factor,
+        "skip_analysis": bool(skip_analysis),
+        "setup": {k: v for k, v in setup.items() if k not in ("warnings", "raw_fingerprint")},
+        "model": {"fingerprint": st["fingerprint"], "pushover_fingerprint": setup["raw_fingerprint"],
+                  "stories": [s.get("story_name") for s in st.get("stories", [])]},
+        "steps": steps,
+        "ready": not blocking,
+        "warnings": warnings,
+    }
+    log.write_json("plan.json", plan)
+    if blocking:
+        raise PushoverNotReady("푸시오버 해석 준비가 되어 있지 않습니다: " + "; ".join(w["message"] for w in blocking),
+                               {"plan_id": log.run_id, "missing": blocking})
+    return plan
+
+
+def load_plan(runs_dir: Path, plan_id: str) -> dict:
+    p = Path(runs_dir) / plan_id / "plan.json"
+    if not p.exists():
+        raise PlanError(f"계획을 찾을 수 없습니다: {plan_id}", {"path": str(p)})
+    plan = json.loads(p.read_text(encoding="utf-8"))
+    if plan.get("action") != ACTION:
+        raise PlanError(f"이 명령으로 실행할 계획이 아닙니다 (필요: {ACTION}).", {"plan_id": plan_id, "action": plan.get("action")})
+    if datetime.now() > datetime.fromisoformat(plan["valid_until"]):
+        raise PlanError(f"계획 유효시간({PLAN_VALID_MINUTES}분)이 지났습니다. 계획을 다시 만드세요.", {"plan_id": plan_id})
+    if not plan.get("ready", False):
+        raise PlanError("준비되지 않은 모델로 만든 계획입니다. 계획을 다시 만드세요.", {"plan_id": plan_id})
+    return plan
+
+
+# ---------------------------------------------------------------------- 실행
+def execute(client: MidasClient, log: RunLog, plan: dict, verifying: bool = False,
+            screen: "scr.PushoverScreen | None" = None, timeout_sec: float = 3600.0) -> dict:
+    """승인된 계획대로 실행. 화면 단계는 registry(GUI PUSHOVER_*) 규칙을 따른다."""
+    reg = client.registry
+    # 시작 전에 모든 관문을 먼저 확인한다 (중간에 막혀 반쯤 실행되는 일을 막음)
+    if not plan.get("skip_analysis"):
+        reg.check("POST", "/doc/ANAL", approved=True)
+    reg.check(*ANAL_PUSHOVER_KEY, approved=True, verifying=verifying)
+    reg.check(*scr.KEY_HINGE, approved=True, verifying=verifying)
+    reg.check(*scr.KEY_CURVE, approved=True, verifying=verifying)
+
+    st = connection.status(client)
+    setup = read_setup(client)
+    if st["fingerprint"] != plan["model"]["fingerprint"] or setup["raw_fingerprint"] != plan["model"]["pushover_fingerprint"]:
+        raise PlanError("계획을 만든 뒤 열린 모델 또는 푸시오버 설정이 바뀌었습니다. 계획을 다시 만드세요.",
+                        {"plan": plan["model"], "current": {"fingerprint": st["fingerprint"],
+                                                            "pushover_fingerprint": setup["raw_fingerprint"]}})
+
+    done: list[dict] = []
+    warnings: list = []
+    t_all = time.perf_counter()
+    if screen is None:
+        screen = scr.PushoverScreen(log.dir)
+    screen.start_abort_key()
+
+    def record(name, **kw):
+        done.append({"step": name, "elapsed_sec": round(time.perf_counter() - t_all, 1), **kw})
+        log.write_json("progress.json", {"plan_id": plan["plan_id"], "done": done, "screen_steps": screen.steps})
+
+    def pushover_analysis(label):
+        t0 = time.perf_counter()
+        resp = client.request("POST", "/doc/ANAL", {"Argument": {"TYPE": "Pushover"}}, timeout=timeout_sec, approved=True)
+        res = read_results(client, log.dir, setup["load_cases"])
+        warnings.extend(res["warnings"])
+        record(label, via="API", seconds=round(time.perf_counter() - t0, 1), response=resp, results=res["cases"])
+        if res["cases"] and all(c.get("rows", 0) == 0 for c in res["cases"]):
+            warnings.append({"code": "NO_PUSHOVER_RESULT_ROWS",
+                             "message": f"{label} 뒤 PO_DISP 결과 행이 없습니다. MIDAS 화면에서 해석 메시지를 확인하세요."})
+
+    try:
+        if not plan.get("skip_analysis"):
+            t0 = time.perf_counter()
+            resp = client.request("POST", "/doc/ANAL", {"Argument": {}}, timeout=timeout_sec, approved=True)
+            record("구조해석", via="API", seconds=round(time.perf_counter() - t0, 1), response=resp)
+
+        screen.activate_midas()
+        screen.initialize_hinges()
+        record("평가 단계·힌지 초기화", via="GUI")
+
+        pushover_analysis("푸시오버 해석 1회차")
+
+        screen.activate_midas()
+        screen.open_curve()
+        screen.set_strength_degrading()
+        deleted = screen.clear_additional_steps()
+        screen.set_importance_factor(FIRST_PASS_FACTOR)
+        screen.draw()
+        screen.close_curve()
+        record("성능곡선 1회차", via="GUI", importance_factor=FIRST_PASS_FACTOR, additional_steps_deleted=deleted)
+
+        screen.update_hinges()
+        record("힌지 갱신", via="GUI")
+
+        pushover_analysis("푸시오버 해석 2회차")
+
+        screen.activate_midas()
+        screen.open_curve()
+        screen.set_importance_factor(plan["importance_factor"])
+        screen.draw()
+        record("성능곡선 2회차", via="GUI", importance_factor=plan["importance_factor"])
+    except LcsError as e:
+        e.detail = {**(e.detail or {}), "completed_steps": [d["step"] for d in done], "screen_steps": screen.steps}
+        raise
+    finally:
+        screen.stop_abort_key()
+
+    return {"plan_id": plan["plan_id"], "recur_period": plan["recur_period"],
+            "importance_factor": plan["importance_factor"], "steps": done,
+            "screen_steps": screen.steps, "total_sec": round(time.perf_counter() - t_all, 1),
+            "warnings": warnings,
+            "next": "MIDAS 의 Pushover Curve 창에서 성능점을 확인하세요 (창은 열어 둠)."}
+
+
+def check(client: MidasClient, log: RunLog) -> dict:
+    """조회 전용: 푸시오버 준비 상태와 현재 결과(있으면) 요약."""
+    setup = read_setup(client)
+    res = read_results(client, log.dir, setup["load_cases"])
+    warnings = setup.pop("warnings") + res["warnings"]
+    setup.pop("raw_fingerprint", None)
+    ready = not any(w.get("code") in ("NO_PUSHOVER_LOAD_CASE", "NO_PUSHOVER_HINGE") for w in warnings)
+    out = {"ready": ready, **setup, "results": res["cases"], "warnings": warnings}
+    log.write_json("pushover_check.json", out)
+    return out

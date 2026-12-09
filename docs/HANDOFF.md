@@ -26,6 +26,7 @@ MIDAS GEN NX 의 구조 설계 업무를 AI 가 수행하고 결과를 사용자
 | P5-3 | 기존 프로그램 결과와 동등성(L4) 비교 | 완료 — 같은 모델에서 기존 프로그램 결과와 동일 (2026-12-03 사용자 확인, run 20261203-154413) |
 | P6 | bat 메뉴 통합, GUI, Claude Code 시험 | 완료 — GUI(`p6_gui.bat`)·메뉴(`lcs_menu.bat`)·`excel set-input`. 사용자 GUI 사용(전체 실행 run 20261203-170306). 에이전트 승인 실행은 P5 에서 1회 성공(run 20261203-154413) |
 | **1차 완료** | **지진하중 입력 프로그램** | **2026-12-09 사용자 확인: 완성** |
+| P7 | 푸시오버 해석 `pushover run` (기존 C:\midas_auto\Pushover.py 의 API 판) | 완료 — 검증 실행 성공 run 20261209-151418 (7단계 55초, 성능점 Step 15·V 1062 kN·D 15.2 mm). Ie 1.2·1.5 입력은 미확인 |
 | 이후 | 푸시오버 하중(#16), 선형동적절차 적용조건(#19), C:\midas_auto 01~04 이전 | 대기 |
 
 ## 3. 다음 할 일 (순서대로)
@@ -73,6 +74,7 @@ MIDAS GEN NX 의 구조 설계 업무를 AI 가 수행하고 결과를 사용자
 | p5_excel_test.bat / p5_excel_fill.bat | 엑셀 연결 시험 / 해석 결과를 엑셀에 쓰고 판정 비교 | 해석만 (승인 후) |
 | **p5_seismic_run.bat** | **지진하중 전체 실행** | 승인 1회 + 필요 시 질문 |
 | **p6_gui.bat** | **GUI**: 입력값(R 포함) 읽기·저장, 접속 확인, 기본값 입력(=G3: 패널존·질량·설계기준·φ), 유효강성, 전체 실행, 결과 점검. 끝나면 결과(완료·바꿀 항목 없음·취소)를 창으로 알림. 버튼 = 승인(#24), 실행 중 판단 질문만 묻는다 | 버튼 누르면 |
+| p7_pushover_run.bat | 푸시오버 해석: 구조해석·푸시오버 해석(API) + 힌지 초기화/갱신·성능곡선(화면). 재현주기 → Ie 1.0/1.2/1.5 | 승인 후 |
 | lcs_menu.bat | 위 bat 들을 번호로 고르는 메뉴 | — |
 | git_save.bat | Git 저장 + GitHub 올리기 | — |
 
@@ -110,6 +112,9 @@ lcs/
     excel_sync.py             결과를 엑셀에 쓰고 엑셀 판정 vs Python 판정 비교
     check.py                  해석 결과 점검 → results.json (AI 용)
     run.py                    전체 흐름 (계획 → 1차 → 질량/Eigen 재시도 → 2차 → 고차모드)
+  workflows/pushover/
+    run.py                    푸시오버: 준비 확인(POGD·POLC·PHGE) → 해석 API(/doc/ANAL, TYPE Pushover) + 화면 단계, check
+    screen.py                 API 가 없는 단계의 화면 자동조작 (2nd Eval·힌지 초기화/갱신·Pushover Curve), 이미지 gui_png\pushover\
 tests/unit/test_p1.py         가짜 MIDAS 서버 + 실측 응답(fixtures)으로 MIDAS 없이 실행: python -m pytest -q tests
                               (함수형 test_* 도 ModuleFunctionTests 로 unittest 에서 돈다. 2026-12-09 72개)
                               (pytest 가 없으면 python -m unittest discover -s tests/unit -t .)
@@ -141,6 +146,10 @@ legacy/                       기존 프로그램 (수정 금지): Pushover_Seis
   보내는 텍스트는 Spectrum.txt 형식(현재 *UNIT + 블록, CRLF). 적용 전후 MGT 내보내기로 대상 블록·나머지 블록을 비교
 - `/doc/EXPORTMXT` 는 안전 (0.2초, cp949). JSON API 가 없는 설정을 읽는 데 쓴다
 - 응답 키가 경로와 다른 것: SRDF → `SRDFRC`, DCO → `DCORC`, /DESIGN/RC/DRC → `DCON`
+- 푸시오버: `/db/POGD`·`/db/POLC`·`/db/PHGE` 조회 가능, `-M1` 형식은 404, `/post/TEXT` PO_DISP 는 STEP 필수(없으면 "Wrong Field").
+  API 푸시오버 해석 뒤 일반 Pushover Curve 창 2개가 자동으로 뜸 → 닫고 Seismic Perform. > Pushover Curve 로 성능평가 창을 연다.
+  GEN NX 2026 Evaluation Type 목록: Linear Eval. / m-Factor / Pushover.
+  힌지 초기화/갱신·평가 단계·성능곡선 대화상자는 JSON API 가 없어 화면 자동조작 (api_verification.md)
 - pywin32 에서 `Range.Resize(n, m)` 는 한 칸에만 써진다 → 시작·끝 셀로 범위를 만든다 (workbook.write_rows)
 
 ## 8. 지켜야 할 것
