@@ -278,7 +278,7 @@ def _cmd_pushover_run(args, step):
                                 pass_log=True)
     env, code = _run_with_client(step + " plan",
                                  lambda c, log: {"plan": prun.make_plan(c, log, args.period, args.skip_analysis,
-                                                                         args.performance)},
+                                                                         args.performance, args.direction)},
                                  pass_log=True)
     if code != EXIT_OK:
         return env, code
@@ -290,7 +290,8 @@ def _cmd_pushover_run(args, step):
         return env, EXIT_NEEDS_APPROVAL
     perf = (plan.get("performance") or {}).get("label")
     if not CONFIRM(f"위 순서로 푸시오버 해석을 실행할까요? (재현주기 {plan['recur_period']}년, Ie {plan['importance_factor']}"
-                   + (f", 성능수준 {perf}" if perf else "") + ") "
+                   + (f", 성능수준 {perf}" if perf else "") + (f", 방향 {plan['direction']}" if plan.get("direction") else "")
+                   + ") "
                    "실행 중 마우스·키보드를 건드리지 마세요.", env):
         env["status"] = "cancelled"
         return env, EXIT_FAIL
@@ -558,6 +559,9 @@ def run(argv=None) -> tuple[dict, int]:
     por.add_argument("--performance", choices=["IO", "LS", "CP"],
                      help="성능수준 거주가능(IO)/인명안전(LS)/붕괴방지(CP). MIDAS Seismic Evaluation Method 와 다르면 "
                           "해석 전에 MGT Command Shell(화면)로 입력. 생략하면 모델 값 그대로")
+    por.add_argument("--direction", choices=["X+", "X-", "Y+", "Y-"],
+                     help="하중 방향. 푸시오버 하중케이스(1개)의 이름·방향(DX/DY)·최대변위 부호·하중패턴(Ex_*/Ey_*)을 "
+                          "해석 전에 API(PUT /db/POLC)로 바꿈. 음방향 = 패턴 +1, 최대변위 음수. 생략하면 모델 그대로")
     por.add_argument("--skip-analysis", action="store_true", help="처음의 구조해석(/doc/ANAL)을 건너뜀 (해석 결과가 이미 최신일 때)")
     gpo = por.add_mutually_exclusive_group()
     gpo.add_argument("--approve", metavar="PLAN_ID", help="승인된 계획으로 실행")

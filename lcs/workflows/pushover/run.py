@@ -40,6 +40,10 @@ ANAL_PUSHOVER_KEY = ("POST", "/doc/ANAL:PUSHOVER")
 RECUR_FACTORS = {"1000": "1.0", "1400": "1.2", "2400": "1.5"}
 FIRST_PASS_FACTOR = "1.0"   # 기존: Update 전 중요도계수 1.0
 
+# 하중 방향: 기존 하중케이스 1개의 이름·방향·최대변위 부호·하중패턴을 바꾼다 (사용자 협의 2026-12-09:
+# 음방향은 패턴 계수 +1 그대로, 최대변위만 음수). 패턴은 X → Ex_*, Y → Ey_* (모델의 정적 하중케이스에서 찾음)
+DIRECTIONS = {"X+": ("X", 1), "X-": ("X", -1), "Y+": ("Y", 1), "Y-": ("Y", -1)}
+
 EVAL_BLOCK = "SEISMIC-EVALUATION-METHOD"
 PERF_LABELS = {"IO": "거주가능(IO)", "LS": "인명안전(LS)", "CP": "붕괴방지(CP)"}
 _PERF_ALIASES = {"IO": "IO", "거주가능": "IO", "LS": "LS", "인명안전": "LS", "인명보호": "LS", "CP": "CP", "붕괴방지": "CP"}
@@ -71,6 +75,57 @@ def normalize_performance(level) -> str | None:
     if not code:
         raise PlanError(f"지원하지 않는 성능수준입니다: {level} (IO·LS·CP)", {"performance": level})
     return code
+
+
+def normalize_direction(d) -> str | None:
+    """'X(-)', 'x-', 'PO_Y(+)' → 'X-' 등. 비었으면 None (하중케이스 그대로)."""
+    if d is None or not str(d).strip():
+        return None
+    s = str(d).strip().upper().replace("PO_", "").replace("(", "").replace(")", "").replace(" ", "")
+    if s not in DIRECTIONS:
+        raise PlanError(f"지원하지 않는 하중 방향입니다: {d} (X(+)·X(-)·Y(+)·Y(-))", {"direction": d})
+    return s
+
+
+def direction_label(code: str) -> str:
+    return f"{code[0]}({code[1]})"
+
+
+def _swap_axis(name: str, axis: str) -> str:
+    """'Ex_PO' → 'Ey_PO' 처럼 하중패턴 이름의 축 글자만 바꾼다."""
+    other = "Y" if axis == "X" else "X"
+    for i, ch in enumerate(name):
+        if ch.upper() == other and (i == 0 or not name[i - 1].isalpha() or name[i - 1].upper() == "E"):
+            return name[:i] + (axis if ch.isupper() else axis.lower()) + name[i + 1:]
+    return name
+
+
+def load_case_for_direction(rec: dict, code: str, static_names: list[str]) -> dict:
+    """현재 푸시오버 하중케이스 레코드 → 고른 방향의 레코드 (나머지 값은 그대로)."""
+    axis, sign = DIRECTIONS[code]
+    after = json.loads(json.dumps(rec))
+    after["LCNAME"] = f"PO_{direction_label(code)}"
+    after["MASTERDIRECTION"] = "D" + axis
+    after["MASTERMAXDISP"] = abs(float(rec.get("MASTERMAXDISP") or 0)) * sign
+    if after["MASTERMAXDISP"] == int(after["MASTERMAXDISP"]):
+        after["MASTERMAXDISP"] = int(after["MASTERMAXDISP"])
+    pats = []
+    for pt in rec.get("LOADPATTERN") or []:
+        pt = dict(pt)
+        if pt.get("LCNAME"):
+            name = _swap_axis(pt["LCNAME"], axis)
+            if name not in static_names:
+                raise PushoverNotReady(f"{direction_label(code)} 방향 하중패턴 '{name}' 이 정적 하중케이스에 없습니다.",
+                                       {"pattern": pt["LCNAME"], "wanted": name, "static_load_cases": static_names})
+            pt["LCNAME"] = name
+        pats.append(pt)
+    after["LOADPATTERN"] = pats
+    return after
+
+
+def _lc_text(rec: dict) -> str:
+    pats = ", ".join(f"{x.get('LCNAME')}×{x.get('SF')}" for x in rec.get("LOADPATTERN") or [])
+    return f"{rec.get('LCNAME')} (절점 {rec.get('MASTERNODE')} {rec.get('MASTERDIRECTION')} {rec.get('MASTERMAXDISP')}, 패턴 {pats})"
 
 
 def _fields(line: str) -> list[str]:
@@ -147,6 +202,7 @@ def read_setup(client: MidasClient) -> dict:
         out["warnings"].append({"code": "NO_PUSHOVER_LOAD_CASE", "message": "푸시오버 하중케이스가 없습니다."})
     if not phge:
         out["warnings"].append({"code": "NO_PUSHOVER_HINGE", "message": "푸시오버 힌지가 할당되어 있지 않습니다."})
+    out["polc_records"] = polc
     out["raw_fingerprint"] = hashlib.sha256(
         json.dumps(raw, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
     return out
@@ -208,15 +264,33 @@ def _safe(name: str) -> str:
 
 
 # ---------------------------------------------------------------------- 계획
-def make_plan(client: MidasClient, log: RunLog, period, skip_analysis: bool = False, performance=None) -> dict:
+def make_plan(client: MidasClient, log: RunLog, period, skip_analysis: bool = False, performance=None,
+              direction=None) -> dict:
     period = normalize_period(period)
     perf_code = normalize_performance(performance)
+    dir_code = normalize_direction(direction)
     st = connection.status(client)
     setup = read_setup(client)
     blocking = [w for w in setup["warnings"] if w["code"] in ("NO_PUSHOVER_LOAD_CASE", "NO_PUSHOVER_HINGE")]
     factor = RECUR_FACTORS[period]
     steps = []
-    perf, differs = None, []
+    perf, differs, lc_change = None, [], None
+    if dir_code and not blocking:
+        polc = setup["polc_records"]
+        if len(polc) != 1:
+            raise PlanError(f"푸시오버 하중케이스가 {len(polc)}개입니다. 방향 바꾸기는 하중케이스 1개인 모델만 됩니다.",
+                            {"load_cases": [r.get("LCNAME") for r in polc.values()]})
+        lc_id, before = next(iter(polc.items()))
+        static = [r.get("NAME") for r in connection._records(client.get("/db/STLD"), "STLD").values()]
+        after = load_case_for_direction(before, dir_code, static)
+        changed = sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k))
+        lc_change = {"direction": dir_code, "label": direction_label(dir_code), "id": str(lc_id),
+                     "change": bool(changed), "changed_fields": changed, "before": before, "after": after}
+        if changed:
+            steps.append({"step": f"푸시오버 하중케이스 {_lc_text(before)} → {_lc_text(after)}",
+                          "via": "API PUT /db/POLC + 다시 읽어 확인", "effect": "모델 입력 변경 (해석 전에 입력)"})
+            differs.append({"target": "푸시오버 하중케이스", "action": "수정",
+                            "diffs": {"하중 방향": {"현재": _lc_text(before), "변경": _lc_text(after)}}})
     if perf_code:
         cur, _ = read_performance(client, log)
         cur_code = _fields(cur[0])[1].upper()
@@ -256,9 +330,11 @@ def make_plan(client: MidasClient, log: RunLog, period, skip_analysis: bool = Fa
         "recur_period": period,
         "importance_factor": factor,
         "performance": perf,
+        "load_case_change": lc_change,
+        "direction": lc_change["label"] if lc_change else None,
         "existing_differs": differs,
         "skip_analysis": bool(skip_analysis),
-        "setup": {k: v for k, v in setup.items() if k not in ("warnings", "raw_fingerprint")},
+        "setup": {k: v for k, v in setup.items() if k not in ("warnings", "raw_fingerprint", "polc_records")},
         "model": {"fingerprint": st["fingerprint"], "pushover_fingerprint": setup["raw_fingerprint"],
                   "stories": [s.get("story_name") for s in st.get("stories", [])]},
         "steps": steps,
@@ -297,6 +373,9 @@ def execute(client: MidasClient, log: RunLog, plan: dict, verifying: bool = Fals
     reg.check(*ANAL_PUSHOVER_KEY, approved=True, verifying=verifying)
     reg.check(*scr.KEY_HINGE, approved=True, verifying=verifying)
     reg.check(*scr.KEY_CURVE, approved=True, verifying=verifying)
+    lcc = plan.get("load_case_change") or {}
+    if lcc.get("change"):
+        reg.check("PUT", "/db/POLC", approved=True, verifying=verifying)
     perf = plan.get("performance") or {}
     if perf.get("change"):
         from lcs.midas import gui_shell
@@ -331,6 +410,9 @@ def execute(client: MidasClient, log: RunLog, plan: dict, verifying: bool = Fals
                              "message": f"{label} 뒤 PO_DISP 결과 행이 없습니다. MIDAS 화면에서 해석 메시지를 확인하세요."})
 
     try:
+        if lcc.get("change"):
+            write_load_case(client, log, lcc, record, verifying)
+            setup = read_setup(client)          # 결과 읽기는 바뀐 하중케이스 이름으로
         if perf.get("change"):
             write_performance(client, log, perf, record, warnings)
 
@@ -372,10 +454,29 @@ def execute(client: MidasClient, log: RunLog, plan: dict, verifying: bool = Fals
 
     return {"plan_id": plan["plan_id"], "recur_period": plan["recur_period"],
             "importance_factor": plan["importance_factor"],
-            "performance": (perf or {}).get("label"), "steps": done,
+            "performance": (perf or {}).get("label"), "direction": plan.get("direction"),
+            "load_cases": [lc.get("name") for lc in setup["load_cases"]], "steps": done,
             "screen_steps": screen.steps, "total_sec": round(time.perf_counter() - t_all, 1),
             "warnings": warnings,
             "next": "MIDAS 의 Pushover Curve 창에서 성능점을 확인하세요 (창은 열어 둠)."}
+
+
+def write_load_case(client: MidasClient, log: RunLog, lcc: dict, record, verifying: bool) -> None:
+    """푸시오버 하중케이스 1개를 PUT 으로 바꾸고 다시 읽어 확인한다. 다르면 해석하지 않고 멈춘다."""
+    from lcs.midas.services.model_write import same
+    cur = connection._records(client.get("/db/POLC"), "POLC")
+    if not same(cur.get(lcc["id"]), lcc["before"]):
+        raise PlanError("계획을 만든 뒤 푸시오버 하중케이스가 바뀌었습니다. 계획을 다시 만드세요.",
+                        {"plan": lcc["before"], "current": cur.get(lcc["id"])})
+    log.write_json("backup_polc.json", {"id": lcc["id"], "record": lcc["before"]})
+    resp = client.request("PUT", "/db/POLC", {"Assign": {lcc["id"]: lcc["after"]}}, approved=True, verifying=verifying)
+    got = connection._records(client.get("/db/POLC"), "POLC").get(lcc["id"])
+    diff = sorted(k for k in lcc["after"] if not same((got or {}).get(k), lcc["after"][k]))
+    if diff:
+        raise PlanError("푸시오버 하중케이스를 바꿨지만 다시 읽은 값이 계획과 다릅니다. 해석은 하지 않았습니다.",
+                        {"differs": diff, "got": got, "wanted": lcc["after"], "backup": "backup_polc.json"})
+    record("하중 방향 변경", via="API PUT /db/POLC", before=_lc_text(lcc["before"]), after=_lc_text(lcc["after"]),
+           verified=True, response=resp)
 
 
 def write_performance(client: MidasClient, log: RunLog, perf: dict, record, warnings: list) -> None:

@@ -26,7 +26,7 @@ MIDAS GEN NX 의 구조 설계 업무를 AI 가 수행하고 결과를 사용자
 | P5-3 | 기존 프로그램 결과와 동등성(L4) 비교 | 완료 — 같은 모델에서 기존 프로그램 결과와 동일 (2026-12-03 사용자 확인, run 20261203-154413) |
 | P6 | bat 메뉴 통합, GUI, Claude Code 시험 | 완료 — GUI(`p6_gui.bat`)·메뉴(`lcs_menu.bat`)·`excel set-input`. 사용자 GUI 사용(전체 실행 run 20261203-170306). 에이전트 승인 실행은 P5 에서 1회 성공(run 20261203-154413) |
 | **1차 완료** | **지진하중 입력 프로그램** | **2026-12-09 사용자 확인: 완성** |
-| P7 | 푸시오버 해석 `pushover run` (기존 C:\midas_auto\Pushover.py 의 API 판) | 완료 — 검증 실행 성공 run 20261209-151418 (7단계 55초, 성능점 Step 15·V 1062 kN·D 15.2 mm). Ie 1.2·1.5 입력은 미확인. 성능수준 `--performance IO/LS/CP` + GUI 푸시오버 탭 추가(2026-12-09): *SEISMIC-EVALUATION-METHOD 를 Command Shell 로 입력 — 실기 미시험 |
+| P7 | 푸시오버 해석 `pushover run` (기존 C:\midas_auto\Pushover.py 의 API 판) | 완료 — 검증 실행 성공 run 20261209-151418 (7단계 55초, 성능점 Step 15·V 1062 kN·D 15.2 mm). Ie 1.2·1.5 입력은 미확인. 성능수준 `--performance IO/LS/CP` + GUI 푸시오버 탭 추가(2026-12-09): *SEISMIC-EVALUATION-METHOD 를 Command Shell 로 입력 — 실기 미시험. 하중 방향 `--direction X+/X-/Y+/Y-`(GUI 하중 방향): 하중케이스 1개를 PUT /db/POLC 로 이름·DX/DY·최대변위 부호·패턴(Ex_*/Ey_*) 변경, 음방향 = 패턴 +1·변위 음수 (사용자 협의 2026-12-09). PUT /db/POLC candidate — 첫 실행이 검증 실행 |
 | 이후 | 푸시오버 하중(#16), 선형동적절차 적용조건(#19), C:\midas_auto 01~04 이전 | 대기 |
 
 ## 3. 다음 할 일 (순서대로)

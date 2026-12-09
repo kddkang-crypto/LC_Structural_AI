@@ -234,14 +234,93 @@ class PerformanceLevelTests(unittest.TestCase):
 
     def test_gui_args(self):
         from lcs import gui
-        self.assertEqual(gui.pushover_args("1400", "거주가능(IO)"),
-                         ["pushover", "run", "--period", "1400", "--performance", "IO", "--interactive"])
+        self.assertEqual(gui.pushover_args("1400", "거주가능(IO)")[:6],
+                         ["pushover", "run", "--period", "1400", "--performance", "IO"])
         with self.assertRaises(ValueError):
             gui.pushover_args("1400", "")
         msg = gui.result_message({"step": "pushover run", "status": "ok", "run_dir": "r",
                                   "data": {"recur_period": "2400", "importance_factor": "1.5",
                                            "performance": "인명안전(LS)", "total_sec": 60}})
         self.assertIn("Ie 1.5 · 성능수준 인명안전(LS)", msg)
+
+
+class DirClient(FakeClient):
+    """STLD(Ex_PO·Ey_PO 실측) + PUT /db/POLC 를 반영하는 가짜 MIDAS."""
+
+    def __init__(self, apply_put=True):
+        super().__init__({"/db/STLD": {"STLD": {"1": {"NAME": "DL"}, "2": {"NAME": "LL"},
+                                                "3": {"NAME": "Ex_PO"}, "4": {"NAME": "Ey_PO"}}}})
+        self.apply_put = apply_put
+
+    def request(self, method, path, body=None, timeout=None, approved=False, verifying=False):
+        out = super().request(method, path, body, timeout, approved, verifying)
+        if method == "PUT" and path == "/db/POLC" and self.apply_put:
+            self.data["/db/POLC"] = {"POLC": json.loads(json.dumps(body["Assign"]))}
+        return out
+
+
+class DirectionTests(unittest.TestCase):
+    """하중 방향 X(+)/X(-)/Y(+)/Y(-): 하중케이스 1개를 PUT 으로 바꾼 뒤 해석 (음방향 = 패턴 +1, 최대변위 음수, 협의 2026-12-09)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.runs = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_conversion(self):
+        rec = _fixture("POLC")["POLC"]["1"]
+        a = prun.load_case_for_direction(rec, "Y-", ["Ex_PO", "Ey_PO"])
+        self.assertEqual((a["LCNAME"], a["MASTERDIRECTION"], a["MASTERMAXDISP"]), ("PO_Y(-)", "DY", -100))
+        self.assertEqual(a["LOADPATTERN"], [{"LCNAME": "Ey_PO", "SF": 1}])
+        self.assertEqual(a["INCRE_STEP"], rec["INCRE_STEP"])
+        b = prun.load_case_for_direction(a, "X+", ["Ex_PO", "Ey_PO"])
+        self.assertEqual((b["LCNAME"], b["MASTERDIRECTION"], b["MASTERMAXDISP"], b["LOADPATTERN"][0]["LCNAME"]),
+                         ("PO_X(+)", "DX", 100, "Ex_PO"))
+        with self.assertRaises(prun.PushoverNotReady):
+            prun.load_case_for_direction(rec, "Y+", ["Ex_PO"])
+        self.assertEqual(prun.normalize_direction("X(-)"), "X-")
+        with self.assertRaises(prun.PlanError):
+            prun.normalize_direction("Z+")
+
+    def test_same_direction_no_step(self):
+        plan = prun.make_plan(DirClient(), RunLog(self.runs, "p"), "1000", direction="X+")
+        self.assertFalse(plan["load_case_change"]["change"])
+        self.assertEqual(len(plan["steps"]), 7)
+
+    def test_execute_puts_load_case_first_and_reads_new_name(self):
+        c = DirClient()
+        plan = prun.make_plan(c, RunLog(self.runs, "p"), "1000", direction="Y-")
+        self.assertIn("PO_Y(-)", plan["steps"][0]["step"])
+        self.assertEqual(plan["existing_differs"][0]["target"], "푸시오버 하중케이스")
+        with self.assertRaises(EndpointBlocked):     # PUT /db/POLC 는 아직 candidate
+            prun.execute(c, RunLog(self.runs, "y"), plan, screen=FakeScreen())
+        seq = []
+        c.calls = seq
+        out = prun.execute(c, RunLog(self.runs, "x"), plan, verifying=True, screen=FakeScreen(seq))
+        posts = [x for x in seq if x[0] in ("PUT", "POST") and x[1] in ("/db/POLC", "/doc/ANAL")]
+        self.assertEqual(posts[0][0:2], ("PUT", "/db/POLC"))
+        self.assertEqual(out["steps"][0]["step"], "하중 방향 변경")
+        self.assertEqual(out["direction"], "Y(-)")
+        self.assertEqual(out["load_cases"], ["PO_Y(-)"])
+        texts = [x for x in seq if x[1] == "/post/TEXT"]
+        self.assertTrue(texts and all("PO_Y(-)" in json.dumps(x[2], ensure_ascii=False) for x in texts))
+
+    def test_execute_stops_if_put_not_applied(self):
+        c = DirClient(apply_put=False)
+        plan = prun.make_plan(c, RunLog(self.runs, "p"), "1000", direction="X-")
+        seq = []
+        c.calls = seq
+        with self.assertRaises(prun.PlanError):
+            prun.execute(c, RunLog(self.runs, "x"), plan, verifying=True, screen=FakeScreen(seq))
+        self.assertFalse(any(x[0] == "POST" and x[1] == "/doc/ANAL" for x in seq))
+
+    def test_gui_args_direction(self):
+        from lcs import gui
+        self.assertEqual(gui.pushover_args("2400", "붕괴방지(CP)", "Y(-)"),
+                         ["pushover", "run", "--period", "2400", "--performance", "CP", "--direction", "Y-",
+                          "--interactive", "--verify-endpoints"])
 
 
 class ScreenLogicTests(unittest.TestCase):

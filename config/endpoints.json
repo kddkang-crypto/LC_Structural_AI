@@ -372,6 +372,14 @@
       "verified_version": "GEN NX 2026"
     },
     {
+      "method": "PUT",
+      "path": "/db/POLC",
+      "kind": "write",
+      "status": "candidate",
+      "purpose": "푸시오버 하중케이스 수정 (하중 방향 X(+)/X(-)/Y(+)/Y(-))",
+      "note": "pushover run --direction. 본문 {Assign:{id: 레코드 전체}}. 첫 실행은 --verify-endpoints"
+    },
+    {
       "method": "GET",
       "path": "/db/POLC-M1",
       "kind": "read",
