@@ -134,6 +134,8 @@ def calculate(inp: dict) -> dict:
         raise SnowInputError("지붕 형식은 flat/gable/curved/sawtooth 중 하나입니다", {"roof": roof})
     slope = float(inp.get("slope") or 0.0)
     if roof == "flat":
+        if slope:
+            notes.append(f"평지붕이라 입력한 경사 {slope:g}° 는 쓰지 않았습니다 (경사지붕이면 지붕 형식을 '경사' 로)")
         slope = 0.0
     slippery = bool(inp.get("slippery"))
     if roof == "sawtooth":

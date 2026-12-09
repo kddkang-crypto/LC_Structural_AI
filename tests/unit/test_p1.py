@@ -1367,3 +1367,18 @@ class SnowLoadDecisionTests(unittest.TestCase):
         self.assertLess(pts[-1]["value"], pts[1]["value"])          # 처마로 갈수록 감소
         pts = calculate(dict(base, eave_adjacent=True))["unbalanced"]["leeward_points"]
         self.assertEqual(pts[-1]["value"], pts[1]["value"])         # 30°~처마 2·Ss/Ce 일정
+
+
+class SnowGuiArgsTests(unittest.TestCase):
+    def test_all_gui_fields_parse_in_cli(self):
+        """설하중 탭의 모든 칸·체크박스를 채운 인자가 CLI 에서 받아들여져야 한다 (--eave_adjacent 버그)."""
+        from lcs import gui
+        v = {}
+        for key, _, kind, default in gui.SNOW_FIELDS:
+            v[key] = True if kind == "check" else (kind[-1] if isinstance(kind, list) else "1")
+        v.update(sg="1.5", roof="곡면", slope="30", eave_slope="50")
+        argv = gui.snow_args(v)
+        self.assertIn("--eave-adjacent", argv)
+        self.assertFalse(any("_" in a for a in argv if a.startswith("--")))
+        env, code = cli.run(argv)
+        self.assertEqual(code, 0, env)

@@ -116,7 +116,7 @@ def snow_args(v: dict) -> list[str]:
             "--importance", v.get("importance") or "2", "--roof", ROOF_KEY.get(v.get("roof"), "flat")]
     for key in ("mountain", "deciduous", "slippery", "eave_adjacent"):
         if v.get(key):
-            argv.append("--" + key)
+            argv.append("--" + key.replace("_", "-"))
     if v.get("heated") == "비난방":
         argv.append("--unheated")
     for key in ("slope", "eave_slope", "eave_to_ridge", "valley_rise", "drift_lu", "drift_height", "drift_low_length",
