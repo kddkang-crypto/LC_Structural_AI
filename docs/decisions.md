@@ -29,6 +29,7 @@
 | 2026-12-03 | 17 | 스펙트럼 R 적용 | 시험으로 판별하지 않는다. R 은 모델마다 사용자가 입력창(현재 엑셀 지진하중!D3, P6 GUI 에서도 개별 입력 칸)에 직접 넣는 값으로 두고, 프로그램은 입력값을 그대로 쓴다 |
 | 2026-12-03 | 18 | 출력 경로와 메모장 | work 사본의 VBA 최소 수정 허용. 지진하중!G8 = 메모장 열기 (TRUE 일 때만 열림, 비어 있거나 FALSE 면 안 열림, E8 라벨 "메모장"). Module3 `Spectrum_Function`·Module2 끝의 `Shell ... notepad` 줄을 `If CBool(ThisWorkbook.Worksheets("지진하중").Range("G8").Value2) Then` 으로 감싼다. 출력 경로 C:\TXT\ 는 그대로. 원본(C:\midas_auto\xlsx)·legacy/vba 는 수정하지 않음. **적용(12/3)**: work 사본 Module2 242행·Module3 217행 수정, E8 라벨. 시험: G8 빈칸·FALSE → 메모장 안 열림, TRUE → 열림, Spectrum.txt 는 모두 갱신. 수정 전 사본 work\00 Pushover_Seismic_Loads.before_vba18_20261203.xlsm |
 | 2026-12-03 | 24 | GUI 승인 절차 | GUI(p6_gui.bat)에서는 계획 승인 창을 띄우지 않는다: 사람이 버튼을 누른 것을 승인으로 본다 (매번 승인은 번거로움, 사용자 요청). 계획 작성·백업·적용 후 재확인·기록은 그대로. 실행 중 판단 질문(#23: Eigen 재시도, 계획 밖 변경, 엑셀≠Python, 계획 후 모델 변경)과 화면 자동조작 전 안내는 유지. 에이전트(Claude)의 계획 → 채팅 승인 → --approve 규칙은 바뀌지 않음 |
+| 2026-12-09 | 25 | 건축물 위치 기반 지진·적설 값 | 자동화하지 않는다. 사용자가 MIDAS 플러그인 [KDS] Seismic Hazard Map(유효지반가속도)·[KDS] Ground Snow Load Map(기본지상설하중 Sg)에서 직접 찾아 GUI/엑셀 입력칸(S, 적설 Pf)에 넣는다. 이유: 플러그인 결과는 화면 표시뿐이고 API 가 없어 화면 매크로(이미지 인식)로만 가져올 수 있음 → 깨지기 쉽고 오독 위험. 지역 표를 따로 만들지도 않음 (플러그인과 값이 어긋날 위험) |
 
 ## 미정 항목
 
